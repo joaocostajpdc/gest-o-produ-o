@@ -363,7 +363,7 @@ serviceOrdersRouter.get(
 // rota /label-mosquiteira abaixo; alargar a mais categorias no futuro é
 // apenas acrescentar aqui).
 // ---------------------------------------------------------------------------
-const LABEL_CATEGORIES = ["Painéis", "Mosquiteiras", "Chapas Quinadas"];
+const LABEL_CATEGORIES = ["Painéis", "Mosquiteiras", "Chapa Quinada"];
 
 async function loadLabelOrderData(orderId: string): Promise<LabelOrderData | { error: string; status: number }> {
   const order = await prisma.serviceOrder.findUnique({

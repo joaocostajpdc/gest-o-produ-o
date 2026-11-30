@@ -374,7 +374,7 @@ export function ServiceOrderDetailPage() {
                 {downloadingLabel === "mosquiteira" ? "A gerar..." : "Etiqueta de Mosquiteira"}
               </button>
             )}
-            {order.product.category === "Chapas Quinadas" && (
+            {order.product.category === "Chapa Quinada" && (
               <button
                 className="btn secondary"
                 disabled={downloadingChapasLot !== null}

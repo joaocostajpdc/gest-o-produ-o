@@ -2155,8 +2155,59 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
     doc.image(sampleBarcodePng, ix + (iW - 110) / 2, iy, { width: 110, height: 24 });
   });
 
-  // ---- ETIQUETA 06: Chapa Quinada ----
-  fichaPage(11, "ETIQUETA 06", "Etiqueta de Chapa Quinada",
+  // ---- ETIQUETA 06: Pó para Lacagem ----
+  fichaPage(11, "ETIQUETA 06", "Etiqueta de Pó para Lacagem",
+    "102mm × 70mm", "Brother QL-1100", "DK-11240 (102×70mm)",
+    [
+      "Código do pó",
+      "Referência do pó (marca + ref. + RAL)",
+      "Lacagem destino",
+      "Observações (opcional)",
+      "Ordem de Serviço (OS)",
+      "Código de barras (Code128)",
+    ],
+    "Impressa automaticamente ao registar a saída do pó para a lacagem. A saída de stock é registada no momento da impressão."
+  );
+
+  previewPage(12, () => {
+    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    const LH = (70 / 102) * LW;
+    const lx = (PAGE_W - LW) / 2;
+    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
+    const iW = LW - 20;
+    const ix = lx + 10;
+    let iy = ly + 8;
+    // Cabeçalho
+    doc.image(LOGO_PNG, ix + (iW - 18) / 2, iy, { width: 18, height: 18 });
+    iy += 21;
+    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 10;
+    doc.fontSize(5.5).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE PÓ PARA LACAGEM", ix, iy, { width: iW, align: "center" });
+    iy += 9;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
+    iy += 6;
+    // Pó
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("PÓ", ix, iy, { width: iW });
+    iy += 7;
+    doc.fontSize(8.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("RAL9016", ix, iy, { width: iW });
+    iy += 10;
+    doc.fontSize(7).fillColor(CAT_COLORS.ink).font("Helvetica").text("Tiger Branco Puro RAL 9016", ix, iy, { width: iW });
+    iy += 9;
+    // Lacagem
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("LACAGEM DESTINO", ix, iy, { width: iW });
+    iy += 7;
+    doc.fontSize(8.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("Lacagem Exemplo, Lda.", ix, iy, { width: iW });
+    iy += 10;
+    // OS + barcode lado a lado
+    const osW = iW * 0.42;
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: osW });
+    doc.fontSize(11).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy + 7, { width: osW });
+    doc.image(sampleBarcodePng, ix + osW + 6, iy, { width: iW - osW - 6, height: 22 });
+  });
+
+  // ---- ETIQUETA 07: Chapa Quinada ----
+  fichaPage(13, "ETIQUETA 07", "Etiqueta de Chapa Quinada",
     "102mm × dinâmica", "Brother QL-1100", "DK-22243 (102mm cont.)",
     [
       "Ordem de Serviço (OS)",
@@ -2169,7 +2220,7 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
     "Uma etiqueta por lote — o número de lotes é escolhido pelo utilizador ao imprimir."
   );
 
-  previewPage(12, () => {
+  previewPage(14, () => {
     // Preview de etiqueta de chapa — 102mm dinâmica, estilo painel
     const LW = PRODUCT_LABEL_WIDTH * 0.75;
     const LH = 200;
@@ -2206,6 +2257,56 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
     const bW = iW - 28;
     doc.image(sampleBarcodePng, ix, iy, { width: bW, height: 22 });
     doc.image(siteQrPng, ix + iW - 24, iy, { width: 24, height: 24 });
+  });
+
+  // ---- ETIQUETA 08: Acessórios ----
+  fichaPage(15, "ETIQUETA 08", "Etiqueta de Acessórios",
+    "102mm × 70mm", "Brother QL-1100", "DK-11240 (102×70mm)",
+    [
+      "Ordem de Serviço (OS)",
+      "Referência do acessório",
+      "Descrição / Nome",
+      "Quantidade",
+      "Código de barras (Code128)",
+    ],
+    "Usada para identificar acessórios e pequenos componentes associados a uma OS."
+  );
+
+  previewPage(16, () => {
+    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    const LH = (70 / 102) * LW;
+    const lx = (PAGE_W - LW) / 2;
+    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
+    const iW = LW - 20;
+    const ix = lx + 10;
+    let iy = ly + 8;
+    // Cabeçalho
+    doc.image(LOGO_PNG, ix + (iW - 18) / 2, iy, { width: 18, height: 18 });
+    iy += 21;
+    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 10;
+    doc.fontSize(5.5).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE ACESSÓRIOS", ix, iy, { width: iW, align: "center" });
+    iy += 9;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
+    iy += 6;
+    // OS
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: iW });
+    iy += 7;
+    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy, { width: iW });
+    iy += 11;
+    // Referência + descrição
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("REFERÊNCIA", ix, iy, { width: iW });
+    iy += 7;
+    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("FEC-123", ix, iy, { width: iW });
+    iy += 10;
+    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica").text("Fecho de Cremona 3 pontos", ix, iy, { width: iW });
+    iy += 9;
+    // Quantidade
+    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("QUANTIDADE", ix, iy, { width: iW * 0.4 });
+    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("6 un.", ix, iy + 7, { width: iW * 0.4 });
+    // Barcode à direita
+    doc.image(sampleBarcodePng, ix + iW * 0.42, iy, { width: iW * 0.58, height: 22 });
   });
 
   doc.end();

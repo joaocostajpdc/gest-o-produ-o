@@ -669,114 +669,145 @@ export function parseChapasLots(specifications: string | null | undefined): Chap
   return lots;
 }
 
-const CHAPAS_LABEL_WIDTH = 102 * 2.83465; // mm → pt
-const CL_MARGIN = 14;
-
+/**
+ * Gera PDF de etiquetas de Chapa Quinada — visual igual aos painéis
+ * (logo, MINHO FERRAGENS, separador, campos, barcode + QR),
+ * mas com "LOTE X/N" em destaque no lugar das dimensões.
+ *
+ * Gera uma página por lote (1 a totalLotes), todas com os mesmos campos
+ * da OS e só o número do lote a variar.
+ *
+ * @param totalLotes  número de lotes a imprimir (escolhido pelo utilizador)
+ */
 export async function streamChapasLabelPdf(
   res: Response,
   data: LabelOrderData,
-  lot: ChapasLot
+  lot: ChapasLot,
+  totalLotes: number
 ) {
-  const doc = new PDFDocument({
-    size: [CHAPAS_LABEL_WIDTH, 999], // altura calculada depois
-    margin: CL_MARGIN,
-    autoFirstPage: false,
-  });
+  const [barcodePng, siteQrPng] = await Promise.all([
+    generateBarcode(data.externalId),
+    generateQrCode(SITE_QR_URL),
+  ]);
 
-  // Calcular altura necessária antes de criar a página.
-  // Campos fixos: logo+nome (≈70pt) + separador + OS + Ref + Acabamento + V/Ref + lote
-  const lineH = 18;
-  const loteH = 52; // "LOTE" + "X/N" em tamanho grande
-  const contentH =
-    CL_MARGIN + 32 + 8 + 10 + // logo
-    13 + 10 + // "MINHO FERRAGENS" + subtítulo
-    8 + // separador
-    lineH * 4 + // OS, Ref, Acabamento, V/Ref
-    6 + loteH + // lote
-    CL_MARGIN;
+  // Campos a mostrar: OS, Referência, Acabamento, V/Ref., LOTE X/N
+  // Usar mesmo sistema de altura dos painéis (productLabelPageHeight)
+  // com um campo extra para o indicador de lote.
+  const chapasFields: { label: string | null; value: string }[] = [
+    { label: "Ordem de Serviço", value: data.externalId },
+    { label: "Referência", value: lot.referencia + (lot.nome ? " — " + lot.nome : "") },
+    { label: "Acabamento", value: lot.acabamento },
+    { label: "V/Ref.", value: lot.vRef },
+  ];
 
-  doc.addPage({ size: [CHAPAS_LABEL_WIDTH, contentH], margin: CL_MARGIN });
+  // Altura calculada como os painéis, com loteLabel (como pageLabel) para
+  // reservar espaço extra para o indicador de lote.
+  const pageHeight = productLabelPageHeight(chapasFields.length, true /* loteLabel */);
+
+  const doc = new PDFDocument({ margin: PL_MARGIN, autoFirstPage: false });
 
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "Content-Disposition",
-    `attachment; filename="etiqueta-chapa-${sanitizeFilename(data.externalId)}-lote${lot.index + 1}.pdf"`
+    `attachment; filename="etiqueta-chapa-${sanitizeFilename(data.externalId)}.pdf"`
   );
   doc.pipe(res);
 
-  const width = CHAPAS_LABEL_WIDTH - CL_MARGIN * 2;
-  let y = CL_MARGIN;
+  for (let i = 0; i < totalLotes; i++) {
+    const loteLabel = `LOTE ${i + 1}/${totalLotes}`;
+    doc.addPage({ size: [PRODUCT_LABEL_WIDTH, pageHeight] });
+    renderChapasLabelPage(doc, chapasFields, barcodePng, siteQrPng, data.createdAt, loteLabel);
+  }
+
+  doc.end();
+}
+
+/**
+ * Desenha uma página da Etiqueta de Chapa Quinada — igual a renderProductLabelPage
+ * mas com o indicador de lote (ex.: "LOTE 1/2") em destaque azul em vez de
+ * "Artigo X de Y" neutral.
+ */
+function renderChapasLabelPage(
+  doc: PDFKit.PDFDocument,
+  fields: { label: string | null; value: string }[],
+  barcodePng: Buffer,
+  siteQrPng: Buffer,
+  createdAt: string,
+  loteLabel: string
+) {
+  const width = PRODUCT_LABEL_WIDTH - PL_MARGIN * 2;
 
   // Logótipo centrado.
-  const logoSize = 32;
-  const logoX = CL_MARGIN + (width - logoSize) / 2;
-  doc.image(LOGO_PNG, logoX, y, { width: logoSize, height: logoSize });
-  y += logoSize + 6;
+  const logoSize = PL_LOGO_SIZE;
+  const logoX = PL_MARGIN + (width - logoSize) / 2;
+  doc.image(LOGO_PNG, logoX, PL_MARGIN, { width: logoSize, height: logoSize });
 
+  let y = PL_MARGIN + logoSize + 8;
   doc
-    .fontSize(11)
+    .fontSize(13)
     .fillColor(COLORS.ink)
     .font("Helvetica-Bold")
-    .text("MINHO FERRAGENS", CL_MARGIN, y, { width, align: "center" });
-  y += 13;
+    .text("MINHO FERRAGENS", PL_MARGIN, y, { width, align: "center" });
+  y += PL_TITLE_LINE_HEIGHT;
   doc
-    .fontSize(7)
+    .fontSize(8)
     .fillColor(COLORS.muted)
     .font("Helvetica-Oblique")
-    .text("JPDC - MYNHOFERRAGENS, LDA", CL_MARGIN, y, { width, align: "center" });
-  y += 10;
+    .text("JPDC - MYNHOFERRAGENS, LDA", PL_MARGIN, y, { width, align: "center" });
+  y += PL_SUBTITLE_LINE_HEIGHT;
+
+  // Indicador de lote em destaque azul (ocupa PL_PAGE_LABEL_HEIGHT, igual ao pageLabel dos painéis).
+  doc
+    .fontSize(10)
+    .fillColor(COLORS.primary)
+    .font("Helvetica-Bold")
+    .text(loteLabel, PL_MARGIN, y, { width, align: "center" });
+  y += PL_PAGE_LABEL_HEIGHT;
 
   // Separador.
   doc
-    .moveTo(CL_MARGIN, y)
-    .lineTo(CHAPAS_LABEL_WIDTH - CL_MARGIN, y)
+    .moveTo(PL_MARGIN, y)
+    .lineTo(PRODUCT_LABEL_WIDTH - PL_MARGIN, y)
     .strokeColor(COLORS.border)
     .lineWidth(1)
     .stroke();
-  y += 8;
+  y += PL_DIVIDER_GAP;
 
-  // Campos de dados.
-  const field = (label: string, value: string) => {
-    doc
-      .fontSize(7)
-      .fillColor(COLORS.muted)
-      .font("Helvetica-Bold")
-      .text(label.toUpperCase(), CL_MARGIN, y, { width, height: 9, ellipsis: true });
-    y += 9;
-    doc
-      .fontSize(9)
-      .fillColor(COLORS.ink)
-      .font("Helvetica-Bold")
-      .text(value, CL_MARGIN, y, { width, height: 12, ellipsis: true });
-    y += 14;
-  };
+  // Campos.
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(COLORS.ink);
+  for (const f of fields) {
+    const text = f.label ? `${f.label}: ${f.value}` : f.value;
+    doc.text(text, PL_MARGIN, y, { width, height: 15, ellipsis: true });
+    y += PL_FIELD_LINE_HEIGHT;
+  }
 
-  field("Ordem de Serviço", data.externalId);
-  field("Referência", lot.referencia + (lot.nome ? " — " + lot.nome : ""));
-  field("Acabamento", lot.acabamento);
-  field("V/Ref.", lot.vRef);
+  // Barcode + QR — igual aos painéis.
+  const qrSize = PL_QR_SIZE;
+  const codesGap = 10;
+  const barcodeColWidth = width - qrSize - codesGap;
+  const qrY = y + PL_CODES_TOP_GAP;
+  const dateY = qrY - 14;
 
-  // Lote X/N — destacado.
-  y += 4;
   doc
-    .roundedRect(CL_MARGIN, y, width, loteH, 4)
-    .fillColor(COLORS.specBg)
-    .fill();
-  // "LOTE" pequeno em cima, centrado na caixa
-  doc
-    .fontSize(8)
-    .fillColor(COLORS.primary)
-    .font("Helvetica-Bold")
-    .text("LOTE", CL_MARGIN, y + 8, { width, align: "center" });
-  // "X/N" grande logo abaixo
-  doc
-    .fontSize(22)
-    .fillColor(COLORS.primary)
-    .font("Helvetica-Bold")
-    .text(`${lot.index + 1}/${lot.total}`, CL_MARGIN, y + 20, { width, align: "center" });
+    .fontSize(8.5)
+    .fillColor(COLORS.muted)
+    .font("Helvetica")
+    .text(formatDate(createdAt), PL_MARGIN, dateY, { width, align: "right" });
 
-  doc.end();
+  const qr2X = PL_MARGIN + width - qrSize;
+  doc.image(barcodePng, PL_MARGIN, qrY, { fit: [barcodeColWidth, qrSize], align: "center" });
+  doc.image(siteQrPng, qr2X, qrY, { width: qrSize, height: qrSize });
+  doc
+    .fontSize(6.5)
+    .fillColor(COLORS.muted)
+    .font("Helvetica")
+    .text("Minho Ferragens", qr2X, qrY + qrSize + PL_CAPTION_GAP, {
+      width: qrSize,
+      height: PL_CAPTION_HEIGHT,
+      align: "center",
+      ellipsis: true,
+    });
 }
 
 export async function streamProductLabelPdf(res: Response, data: LabelOrderData) {

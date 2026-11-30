@@ -129,10 +129,11 @@ export function ServiceOrderDetailPage() {
   const [deadlineReason, setDeadlineReason] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [downloadingLabel, setDownloadingLabel] = useState<"barcode" | "product" | "mosquiteira" | null>(null);
-  // Diálogo de seleção de lotes para Chapas Quinadas.
+  // Diálogo de quantidade de lotes para Chapas Quinadas.
   const [chapasDialog, setChapasDialog] = useState(false);
-  const [chapasLots, setChapasLots] = useState<{ index: number; label: string }[]>([]);
-  const [downloadingChapasLot, setDownloadingChapasLot] = useState<number | null>(null);
+  const [chapasMaxLotes, setChapasMaxLotes] = useState(1);
+  const [chapasNumLotes, setChapasNumLotes] = useState(1);
+  const [downloadingChapasLot, setDownloadingChapasLot] = useState(false);
   // Nome da aba (abas da Central, 2026-10-25): "OS <número>".
   useTabTitle(order ? `OS ${order.externalId ?? ""}`.trim() : undefined);
 
@@ -168,41 +169,32 @@ export function ServiceOrderDetailPage() {
     }
   }
 
-  /** Abre o diálogo de seleção de lotes para Chapas Quinadas. */
+  /** Abre o diálogo de quantidade de lotes para Chapas Quinadas. */
   function openChapasDialog() {
-    // Parser mínimo de lotes: detecta linhas "Artigo N — REF Nome"
+    // Ler a quantidade máxima das especificações (campo "Quant.:" ou "Quantidade:")
     const specs = order?.specifications ?? "";
-    const headers: { idx: number; ref: string; nome: string }[] = [];
+    let maxQ = 1;
     for (const line of specs.split("\n")) {
-      const m = line.trim().match(/^Artigo\s+\d+\s*[—-]\s*(\S+)\s*(.*)/i);
-      if (m) headers.push({ idx: headers.length, ref: m[1], nome: m[2].trim() });
+      const m = line.trim().match(/^Quant(?:idade)?\.?\s*:\s*(\d+)/i);
+      if (m) { maxQ = parseInt(m[1], 10) || 1; break; }
     }
-    let lots: { index: number; label: string }[];
-    if (headers.length > 0) {
-      const total = headers.length;
-      lots = headers.map((h) => ({
-        index: h.idx,
-        label: `Lote ${h.idx + 1}/${total} — ${h.ref}${h.nome ? " " + h.nome : ""}`,
-      }));
-    } else {
-      // OS com um único artigo sem blocos "Artigo N" — lote único
-      lots = [{ index: 0, label: `Lote 1/1 — ${order?.product?.externalId ?? ""}` }];
-    }
-    setChapasLots(lots);
+    setChapasMaxLotes(maxQ);
+    setChapasNumLotes(1);
     setChapasDialog(true);
   }
 
-  async function downloadChapasLot(lotIndex: number) {
+  async function downloadChapasLots() {
     if (!id) return;
-    setDownloadingChapasLot(lotIndex);
+    setDownloadingChapasLot(true);
     setActionError(null);
     try {
-      const blob = await api.getBlob(`/service-orders/${id}/label-chapas?lotIndex=${lotIndex}`);
-      downloadBlob(blob, `etiqueta-chapa-${order?.externalId ?? id}-lote${lotIndex + 1}.pdf`);
+      const blob = await api.getBlob(`/service-orders/${id}/label-chapas?totalLotes=${chapasNumLotes}`);
+      downloadBlob(blob, `etiqueta-chapa-${order?.externalId ?? id}.pdf`);
+      setChapasDialog(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Erro ao gerar a etiqueta.");
     } finally {
-      setDownloadingChapasLot(null);
+      setDownloadingChapasLot(false);
     }
   }
 
@@ -383,7 +375,7 @@ export function ServiceOrderDetailPage() {
             {order.product.category === "Chapa Quinada" && (
               <button
                 className="btn secondary"
-                disabled={downloadingChapasLot !== null}
+                disabled={downloadingChapasLot}
                 onClick={openChapasDialog}
                 title="Etiqueta de chapa quinada — uma por lote"
               >
@@ -619,7 +611,7 @@ export function ServiceOrderDetailPage() {
 
       {tab === "historico" && <HistoricoTab history={history} />}
 
-      {/* Diálogo de seleção de lotes para Chapas Quinadas */}
+      {/* Diálogo de quantidade de lotes para Chapas Quinadas */}
       {chapasDialog && (
         <div
           style={{
@@ -632,35 +624,46 @@ export function ServiceOrderDetailPage() {
           <div
             style={{
               background: "var(--card-bg, #fff)", borderRadius: 10, padding: "20px 24px",
-              minWidth: 280, maxWidth: 420, boxShadow: "0 8px 32px rgba(0,0,0,0.18)",
+              minWidth: 280, maxWidth: 360, boxShadow: "0 8px 32px rgba(0,0,0,0.18)",
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>Etiqueta de Chapa Quinada</h3>
             <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--muted, #667085)" }}>
-              Seleciona o lote para imprimir a etiqueta.
+              Quantos lotes pretende imprimir?
+              {chapasMaxLotes > 1 && ` (máx. ${chapasMaxLotes} conforme Quant.)`}
             </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {chapasLots.map((lot) => (
-                <button
-                  key={lot.index}
-                  className="btn secondary"
-                  disabled={downloadingChapasLot !== null}
-                  onClick={() => downloadChapasLot(lot.index)}
-                  style={{ textAlign: "left", justifyContent: "flex-start" }}
-                >
-                  {downloadingChapasLot === lot.index ? "A gerar..." : lot.label}
-                </button>
-              ))}
-              {chapasLots.length === 0 && (
-                <p style={{ color: "var(--muted, #667085)", fontSize: 13 }}>
-                  Não foram encontrados lotes nas Características do Produto.
-                </p>
-              )}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>Nº de lotes</label>
+              <input
+                type="number"
+                min={1}
+                max={chapasMaxLotes}
+                value={chapasNumLotes}
+                onChange={(e) => {
+                  const v = parseInt(e.target.value, 10);
+                  if (!isNaN(v)) setChapasNumLotes(Math.max(1, Math.min(chapasMaxLotes, v)));
+                }}
+                style={{
+                  width: 72, padding: "6px 10px", fontSize: 15, fontWeight: 700,
+                  border: "1.5px solid var(--border, #d0d5dd)", borderRadius: 6,
+                  textAlign: "center",
+                }}
+              />
+              <span style={{ fontSize: 13, color: "var(--muted, #667085)" }}>
+                página{chapasNumLotes !== 1 ? "s" : ""} no PDF
+              </span>
             </div>
-            <div style={{ marginTop: 16, textAlign: "right" }}>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button className="btn secondary" onClick={() => setChapasDialog(false)}>
-                Fechar
+                Cancelar
+              </button>
+              <button
+                className="btn primary"
+                disabled={downloadingChapasLot}
+                onClick={downloadChapasLots}
+              >
+                {downloadingChapasLot ? "A gerar..." : "Gerar PDF"}
               </button>
             </div>
           </div>

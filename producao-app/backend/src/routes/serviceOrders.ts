@@ -426,8 +426,8 @@ serviceOrdersRouter.get(
   })
 );
 
-// Etiqueta de Chapa Quinada — um lote de cada vez.
-// Query params: lotIndex (0-based, obrigatório).
+// Etiqueta de Chapa Quinada — N lotes em PDF com uma página por lote.
+// Query params: totalLotes (inteiro >= 1, obrigatório).
 serviceOrdersRouter.get(
   "/:id/label-chapas",
   requirePermission("serviceOrders:read"),
@@ -435,24 +435,23 @@ serviceOrdersRouter.get(
     const data = await loadLabelOrderData(req.params.id);
     if ("error" in data) return res.status(data.status).json({ error: data.error });
 
-    const lotIndex = parseInt(String(req.query.lotIndex ?? ""), 10);
-    if (isNaN(lotIndex) || lotIndex < 0) {
-      return res.status(400).json({ error: "Parâmetro lotIndex inválido." });
+    const totalLotes = parseInt(String(req.query.totalLotes ?? ""), 10);
+    if (isNaN(totalLotes) || totalLotes < 1) {
+      return res.status(400).json({ error: "Parâmetro totalLotes inválido (deve ser >= 1)." });
     }
 
+    // Extrair info do único artigo desta OS
     const lots = parseChapasLots(data.specifications);
-    if (!lots.length) {
-      return res.status(400).json({ error: "Não foram encontrados lotes nas Características do Produto." });
-    }
-    if (lotIndex >= lots.length) {
-      return res.status(400).json({ error: `Lote ${lotIndex + 1} não existe (total: ${lots.length}).` });
-    }
-
-    const lot = lots[lotIndex];
-    // Lote único sem "Artigo N": usar a referência do produto da OS
+    const lot = lots[0] ?? {
+      index: 0, total: 1,
+      referencia: data.productExternalId,
+      nome: "",
+      acabamento: "—",
+      vRef: "—",
+    };
     if (!lot.referencia) lot.referencia = data.productExternalId;
 
-    await streamChapasLabelPdf(res, data, lot);
+    await streamChapasLabelPdf(res, data, lot, totalLotes);
   })
 );
 

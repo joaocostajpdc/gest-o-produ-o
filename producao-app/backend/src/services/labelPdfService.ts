@@ -1852,7 +1852,7 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   const CONTENT_W = PAGE_W - MARGIN * 2;
   const TOP_BAR_H = 36;
   const LEFT_BAR_W = 6;
-  const TOTAL = 6; // número total de etiquetas
+  const TOTAL = 8; // número total de etiquetas
 
   const doc = new PDFDocument({
     size: "A4",
@@ -2014,25 +2014,44 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(2, () => {
-    // Etiqueta 90mm × 55mm — preview centrado
-    const LW = 90 * 1.8;
-    const LH = 55 * 1.8;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    doc.fontSize(7).fillColor(CAT_COLORS.muted).font("Helvetica").text("OS:", ix, iy, { width: iW / 2, lineBreak: false });
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/999", ix + 25, iy, { width: iW / 2, lineBreak: false });
-    iy += 12;
-    doc.fontSize(7).fillColor(CAT_COLORS.muted).font("Helvetica").text("Produto:", ix, iy, { width: iW / 2, lineBreak: false });
-    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica").text("Painel Alumínio", ix + 40, iy, { width: iW / 2, lineBreak: false });
-    iy += 12;
-    doc.fontSize(7).fillColor(CAT_COLORS.muted).font("Helvetica").text("Acabamento:", ix, iy, { width: iW / 2, lineBreak: false });
-    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica").text("Lacado Branco", ix + 55, iy, { width: iW / 2, lineBreak: false });
-    iy += 16;
-    doc.image(sampleBarcodePng, ix + iW / 2 - 60, iy, { width: 120, height: 36 });
+    // Etiqueta 01 — Código de Barras: 90mm × 55mm escalado para preencher a área
+    const pAreaY = TOP_BAR_H + 32;
+    const pAreaH = PAGE_H - pAreaY - MARGIN;
+    const pAreaX = MARGIN + LEFT_BAR_W + 3;
+    const pW = CONTENT_W - 20;
+    // Escala: target ~60% da altura disponível
+    const TARGET_H = pAreaH * 0.60;
+    const SCALE = TARGET_H / 55; // 55mm de altura base
+    const LW = Math.min(90 * SCALE, pW * 0.90);
+    const LH = 55 * (LW / (90 * SCALE)) * SCALE;
+    const lx = pAreaX + (pW - LW) / 2;
+    const ly = pAreaY + (pAreaH - LH) / 2;
+    // Sombra
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    // Etiqueta
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 18;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // OS em grande
+    doc.fontSize(14).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: iW });
+    iy += 20;
+    doc.fontSize(34).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/999", ix, iy, { width: iW });
+    iy += 46;
+    // Produto + Acabamento
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
+    iy += 14;
+    doc.fontSize(13).fillColor(CAT_COLORS.muted).font("Helvetica").text("Produto:", ix, iy, { width: 90, lineBreak: false });
+    doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("Painel Alumínio", ix + 92, iy, { width: iW - 92, lineBreak: false });
+    iy += 22;
+    doc.fontSize(13).fillColor(CAT_COLORS.muted).font("Helvetica").text("Acabamento:", ix, iy, { width: 100, lineBreak: false });
+    doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("Lacado Branco", ix + 102, iy, { width: iW - 102, lineBreak: false });
+    iy += 28;
+    // Código de barras centrado
+    const bW = Math.min(iW * 0.85, 260);
+    doc.image(sampleBarcodePng, ix + (iW - bW) / 2, iy, { width: bW, height: 68 });
   });
 
   // ---- ETIQUETA 02: Produto (Painéis) ----
@@ -2042,30 +2061,45 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(4, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
-    const LH = 180;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    const logoS = 20;
+    // Etiqueta 02 — Produto (Painéis): 102mm × dinâmica, escala aumentada
+    const pAreaY2 = TOP_BAR_H + 32;
+    const pAreaH2 = PAGE_H - pAreaY2 - MARGIN;
+    const pAreaX2 = MARGIN + LEFT_BAR_W + 3;
+    const pW2 = CONTENT_W - 20;
+    // Largura máxima disponível na área de preview
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW2 * 0.90);
+    const LH = 420;
+    const lx = pAreaX2 + (pW2 - LW) / 2;
+    const ly = pAreaY2 + (pAreaH2 - LH) / 2;
+    // Sombra
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 20;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Logo + nome
+    const logoS = 52;
     doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
-    iy += 24;
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
-    iy += 12;
-    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
-    iy += 8;
-    for (const [l, v] of [["Modelo", "PVC 70"], ["Acabamento", "Branco"], ["Medida", "1200×600"]]) {
-      doc.fontSize(7).fillColor(CAT_COLORS.muted).font("Helvetica").text(`${l}: `, ix, iy, { continued: true, lineBreak: false });
-      doc.fontSize(7).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, { lineBreak: false });
-      iy += 11;
+    iy += logoS + 10;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 22;
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("JPDC - MYNHOFERRAGENS, LDA", ix, iy, { width: iW, align: "center" });
+    iy += 18;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
+    iy += 16;
+    // Campos
+    for (const [l, v] of [["Modelo", "PVC 70"], ["Acabamento", "Branco RAL9016"], ["Enchimento", "Poliuretano"], ["Vidro", "4+4 Laminado"], ["Medida", "1200×600 mm"], ["Quantidade", "3 un."]]) {
+      doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text(`${l}: `, ix, iy, { continued: true, lineBreak: false });
+      doc.fontSize(11).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, { lineBreak: false });
+      iy += 18;
     }
-    iy += 6;
-    const bW = iW - 30;
-    doc.image(sampleBarcodePng, ix, iy, { width: bW, height: 24 });
-    doc.image(siteQrPng, ix + iW - 26, iy, { width: 26, height: 26 });
+    iy += 14;
+    // Barcode + QR
+    const bW = iW - 52;
+    doc.image(sampleBarcodePng, ix, iy, { width: bW, height: 44 });
+    doc.image(siteQrPng, ix + iW - 48, iy, { width: 48, height: 48 });
   });
 
   // ---- ETIQUETA 03: Produto v2 (admin) ----
@@ -2076,29 +2110,40 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(6, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
-    const LH = 190;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    doc.image(LOGO_PNG, ix + (iW - 20) / 2, iy, { width: 20, height: 20 });
-    iy += 24;
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
-    iy += 12;
-    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
-    iy += 8;
-    for (const [l, v] of [["Modelo", "PVC 70"], ["Acabamento", "Branco RAL9016"], ["Medida", "1200×600"]]) {
-      doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text(l, ix, iy, { width: iW });
-      iy += 9;
-      doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, ix, iy, { width: iW });
-      iy += 11;
+    // Etiqueta 03 — Produto v2 (admin): 102mm dinâmica, estilo rótulo+valor bold
+    const pAreaY2 = TOP_BAR_H + 32; const pAreaH2 = PAGE_H - pAreaY2 - MARGIN;
+    const pAreaX3 = MARGIN + LEFT_BAR_W + 3; const pW3 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW3 * 0.90);
+    const LH = 440;
+    const lx = pAreaX3 + (pW3 - LW) / 2;
+    const ly = pAreaY2 + (pAreaH2 - LH) / 2;
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 20;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Cabeçalho
+    const logoS = 52;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 10;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 22;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
+    iy += 16;
+    // Campos estilo rótulo em cima, valor em baixo bold
+    for (const [l, v] of [["Modelo", "PVC 70"], ["Acabamento", "Branco RAL9016"], ["Enchimento", "Poliuretano"], ["Medida", "1200×600 mm"], ["Quantidade", "3 un."]]) {
+      doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text(l, ix, iy, { width: iW });
+      iy += 15;
+      doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, ix, iy, { width: iW });
+      iy += 20;
     }
-    iy += 4;
-    doc.image(sampleBarcodePng, ix, iy, { width: iW - 30, height: 22 });
-    doc.image(siteQrPng, ix + iW - 26, iy, { width: 26, height: 26 });
+    iy += 8;
+    // Barcode + QR
+    const bW3 = iW - 52;
+    doc.image(sampleBarcodePng, ix, iy, { width: bW3, height: 44 });
+    doc.image(siteQrPng, ix + iW - 48, iy, { width: 48, height: 48 });
   });
 
   // ---- ETIQUETA 04: Mosquiteira ----
@@ -2108,24 +2153,40 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(8, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    // Etiqueta 04 — Mosquiteira: 102mm × 90mm escalado para preencher a área
+    const pAreaY4 = TOP_BAR_H + 32; const pAreaH4 = PAGE_H - pAreaY4 - MARGIN;
+    const pAreaX4 = MARGIN + LEFT_BAR_W + 3; const pW4 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW4 * 0.90);
     const LH = (90 / 102) * LW;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    doc.image(LOGO_PNG, ix + (iW - 20) / 2, iy, { width: 20, height: 20 });
-    iy += 24;
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    const lx = pAreaX4 + (pW4 - LW) / 2;
+    const ly = pAreaY4 + (pAreaH4 - LH) / 2;
+    // Sombra
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 20;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Logo + nome
+    const logoS = 48;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 10;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 22;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
     iy += 14;
-    for (const [l, v] of [["Acabamento", "Branco"], ["Dimensões", "900×1200mm"], ["Quant.", "2"]]) {
-      doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(`${l}: ${v}`, ix, iy, { width: iW });
-      iy += 12;
+    // Campos
+    for (const [l, v] of [["Acabamento", "Branco"], ["Dimensões", "900×1200 mm"], ["Quantidade", "2 un."]]) {
+      doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text(l, ix, iy, { width: iW });
+      iy += 15;
+      doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, ix, iy, { width: iW });
+      iy += 22;
     }
-    iy += 6;
-    doc.image(sampleBarcodePng, ix + (iW - 110) / 2, iy, { width: 110, height: 28 });
+    iy += 8;
+    // Barcode centrado
+    const bW4 = Math.min(iW * 0.75, 220);
+    doc.image(sampleBarcodePng, ix + (iW - bW4) / 2, iy, { width: bW4, height: 48 });
   });
 
   // ---- ETIQUETA 05: Pó (Tinta em Pó) ----
@@ -2135,24 +2196,39 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(10, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    // Etiqueta 05 — Pó (Tinta em Pó): 102mm × 90mm escalado
+    const pAreaY5 = TOP_BAR_H + 32; const pAreaH5 = PAGE_H - pAreaY5 - MARGIN;
+    const pAreaX5 = MARGIN + LEFT_BAR_W + 3; const pW5 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW5 * 0.90);
     const LH = (90 / 102) * LW;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    doc.image(LOGO_PNG, ix + (iW - 20) / 2, iy, { width: 20, height: 20 });
-    iy += 24;
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    const lx = pAreaX5 + (pW5 - LW) / 2;
+    const ly = pAreaY5 + (pAreaH5 - LH) / 2;
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 20;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Logo + nome
+    const logoS = 44;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 10;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 22;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
     iy += 14;
-    for (const [l, v] of [["Código", "RAL9016"], ["Referência", "Branco Puro"], ["Marca", "Tiger"], ["Quant.", "5 kg"]]) {
-      doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(`${l}: ${v}`, ix, iy, { width: iW });
-      iy += 12;
+    // Campos: rótulo em cima, valor bold
+    for (const [l, v] of [["Código", "RAL9016"], ["Referência", "Branco Puro"], ["Marca", "Tiger"], ["Quantidade", "5 kg"]]) {
+      doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text(l, ix, iy, { width: iW });
+      iy += 15;
+      doc.fontSize(15).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, ix, iy, { width: iW });
+      iy += 20;
     }
-    iy += 2;
-    doc.image(sampleBarcodePng, ix + (iW - 110) / 2, iy, { width: 110, height: 24 });
+    iy += 6;
+    // Barcode centrado
+    const bW5 = Math.min(iW * 0.75, 220);
+    doc.image(sampleBarcodePng, ix + (iW - bW5) / 2, iy, { width: bW5, height: 44 });
   });
 
   // ---- ETIQUETA 06: Pó para Lacagem ----
@@ -2170,40 +2246,47 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(12, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    // Etiqueta 06 — Pó para Lacagem: 102mm × 70mm escalado
+    const pAreaY6 = TOP_BAR_H + 32; const pAreaH6 = PAGE_H - pAreaY6 - MARGIN;
+    const pAreaX6 = MARGIN + LEFT_BAR_W + 3; const pW6 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW6 * 0.90);
     const LH = (70 / 102) * LW;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 8;
-    // Cabeçalho
-    doc.image(LOGO_PNG, ix + (iW - 18) / 2, iy, { width: 18, height: 18 });
-    iy += 21;
-    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    const lx = pAreaX6 + (pW6 - LW) / 2;
+    const ly = pAreaY6 + (pAreaH6 - LH) / 2;
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 18;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Cabeçalho com logo
+    const logoS = 36;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 8;
+    doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 18;
+    doc.fontSize(10).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE PÓ PARA LACAGEM", ix, iy, { width: iW, align: "center" });
+    iy += 14;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
     iy += 10;
-    doc.fontSize(5.5).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE PÓ PARA LACAGEM", ix, iy, { width: iW, align: "center" });
-    iy += 9;
-    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
-    iy += 6;
-    // Pó
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("PÓ", ix, iy, { width: iW });
-    iy += 7;
-    doc.fontSize(8.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("RAL9016", ix, iy, { width: iW });
-    iy += 10;
-    doc.fontSize(7).fillColor(CAT_COLORS.ink).font("Helvetica").text("Tiger Branco Puro RAL 9016", ix, iy, { width: iW });
-    iy += 9;
-    // Lacagem
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("LACAGEM DESTINO", ix, iy, { width: iW });
-    iy += 7;
-    doc.fontSize(8.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("Lacagem Exemplo, Lda.", ix, iy, { width: iW });
-    iy += 10;
-    // OS + barcode lado a lado
-    const osW = iW * 0.42;
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: osW });
-    doc.fontSize(11).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy + 7, { width: osW });
-    doc.image(sampleBarcodePng, ix + osW + 6, iy, { width: iW - osW - 6, height: 22 });
+    // Pó: código + referência
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("PÓ", ix, iy, { width: iW });
+    iy += 15;
+    doc.fontSize(20).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("RAL9016", ix, iy, { width: iW });
+    iy += 26;
+    doc.fontSize(13).fillColor(CAT_COLORS.ink).font("Helvetica").text("Tiger Branco Puro RAL 9016", ix, iy, { width: iW });
+    iy += 18;
+    // Lacagem destino
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("LACAGEM DESTINO", ix, iy, { width: iW });
+    iy += 15;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("Lacagem Exemplo, Lda.", ix, iy, { width: iW });
+    iy += 22;
+    // OS à esquerda + barcode à direita
+    const osW6 = iW * 0.38;
+    doc.fontSize(10).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: osW6 });
+    doc.fontSize(18).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy + 14, { width: osW6 });
+    doc.image(sampleBarcodePng, ix + osW6 + 10, iy, { width: iW - osW6 - 10, height: 44 });
   });
 
   // ---- ETIQUETA 07: Chapa Quinada ----
@@ -2221,42 +2304,54 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(14, () => {
-    // Preview de etiqueta de chapa — 102mm dinâmica, estilo painel
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
-    const LH = 200;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 10;
-    // Logo
-    doc.image(LOGO_PNG, ix + (iW - 20) / 2, iy, { width: 20, height: 20 });
-    iy += 24;
-    doc.fontSize(8).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
-    iy += 10;
-    doc.fontSize(6.5).fillColor(CAT_COLORS.muted).font("Helvetica-Oblique").text("JPDC - MYNHOFERRAGENS, LDA", ix, iy, { width: iW, align: "center" });
-    iy += 10;
-    // Indicador de lote em azul
-    doc.fontSize(9).fillColor(CAT_COLORS.primary).font("Helvetica-Bold").text("LOTE 1/2", ix, iy, { width: iW, align: "center" });
-    iy += 12;
-    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
-    iy += 8;
+    // Etiqueta 07 — Chapa Quinada: 102mm × dinâmica com lote em destaque (escalado)
+    const pAreaY7 = TOP_BAR_H + 32; const pAreaH7 = PAGE_H - pAreaY7 - MARGIN;
+    const pAreaX7 = MARGIN + LEFT_BAR_W + 3; const pW7 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW7 * 0.90);
+    const LH = 460;
+    const lx = pAreaX7 + (pW7 - LW) / 2;
+    const ly = pAreaY7 + (pAreaH7 - LH) / 2;
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 20;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
+    // Logo + nome
+    const logoS = 48;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 10;
+    doc.fontSize(16).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 20;
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica-Oblique").text("JPDC - MYNHOFERRAGENS, LDA", ix, iy, { width: iW, align: "center" });
+    iy += 18;
+    // Badge de lote com fundo azul
+    const badgeW = 140;
+    const badgeH = 34;
+    const badgeX = ix + (iW - badgeW) / 2;
+    doc.roundedRect(badgeX, iy, badgeW, badgeH, 6).fill(CAT_COLORS.primary);
+    doc.fontSize(18).fillColor(CAT_COLORS.white).font("Helvetica-Bold").text("LOTE 1/2", badgeX, iy + 8, { width: badgeW, align: "center" });
+    iy += badgeH + 14;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
+    iy += 14;
     // Campos
     for (const [l, v] of [
       ["Ordem de Serviço", "2026/999"],
       ["Referência", "REF-001 — Chapa 2mm"],
-      ["Acabamento", "Lacado Cinza"],
+      ["Acabamento", "Lacado Cinza RAL7016"],
       ["V/Ref.", "CLR-4mm"],
     ]) {
-      doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(`${l}: ${v}`, ix, iy, { width: iW, ellipsis: true });
-      iy += 11;
+      doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text(l, ix, iy, { width: iW });
+      iy += 15;
+      doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text(v, ix, iy, { width: iW, ellipsis: true });
+      iy += 20;
     }
-    iy += 4;
+    iy += 8;
     // Barcode + QR
-    const bW = iW - 28;
-    doc.image(sampleBarcodePng, ix, iy, { width: bW, height: 22 });
-    doc.image(siteQrPng, ix + iW - 24, iy, { width: 24, height: 24 });
+    const bW7 = iW - 52;
+    doc.image(sampleBarcodePng, ix, iy, { width: bW7, height: 44 });
+    doc.image(siteQrPng, ix + iW - 48, iy, { width: 48, height: 48 });
   });
 
   // ---- ETIQUETA 08: Acessórios ----
@@ -2273,40 +2368,47 @@ export async function streamLabelCatalogPdf(res: Response): Promise<void> {
   );
 
   previewPage(16, () => {
-    const LW = PRODUCT_LABEL_WIDTH * 0.75;
+    // Etiqueta 08 — Acessórios: 102mm × 70mm escalado
+    const pAreaY8 = TOP_BAR_H + 32; const pAreaH8 = PAGE_H - pAreaY8 - MARGIN;
+    const pAreaX8 = MARGIN + LEFT_BAR_W + 3; const pW8 = CONTENT_W - 20;
+    const LW = Math.min(PRODUCT_LABEL_WIDTH * 1.6, pW8 * 0.90);
     const LH = (70 / 102) * LW;
-    const lx = (PAGE_W - LW) / 2;
-    const ly = TOP_BAR_H + (PAGE_H - TOP_BAR_H - LH) / 2;
-    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white).rect(lx, ly, LW, LH).stroke();
-    const iW = LW - 20;
-    const ix = lx + 10;
-    let iy = ly + 8;
+    const lx = pAreaX8 + (pW8 - LW) / 2;
+    const ly = pAreaY8 + (pAreaH8 - LH) / 2;
+    doc.rect(lx + 5, ly + 5, LW, LH).fill("#d0d5e8");
+    doc.rect(lx, ly, LW, LH).fill(CAT_COLORS.white);
+    doc.rect(lx, ly, LW, LH).strokeColor(CAT_COLORS.border).lineWidth(1.5).stroke();
+    const PAD = 18;
+    const iW = LW - PAD * 2;
+    const ix = lx + PAD;
+    let iy = ly + PAD;
     // Cabeçalho
-    doc.image(LOGO_PNG, ix + (iW - 18) / 2, iy, { width: 18, height: 18 });
-    iy += 21;
-    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    const logoS = 36;
+    doc.image(LOGO_PNG, ix + (iW - logoS) / 2, iy, { width: logoS, height: logoS });
+    iy += logoS + 8;
+    doc.fontSize(14).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("MINHO FERRAGENS", ix, iy, { width: iW, align: "center" });
+    iy += 18;
+    doc.fontSize(10).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE ACESSÓRIOS", ix, iy, { width: iW, align: "center" });
+    iy += 14;
+    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.8).stroke();
     iy += 10;
-    doc.fontSize(5.5).fillColor(CAT_COLORS.muted).font("Helvetica").text("ETIQUETA DE ACESSÓRIOS", ix, iy, { width: iW, align: "center" });
-    iy += 9;
-    doc.moveTo(ix, iy).lineTo(ix + iW, iy).strokeColor(CAT_COLORS.border).lineWidth(0.5).stroke();
-    iy += 6;
     // OS
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: iW });
-    iy += 7;
-    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy, { width: iW });
-    iy += 11;
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("ORDEM DE SERVIÇO", ix, iy, { width: iW });
+    iy += 15;
+    doc.fontSize(20).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("2026/546", ix, iy, { width: iW });
+    iy += 26;
     // Referência + descrição
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("REFERÊNCIA", ix, iy, { width: iW });
-    iy += 7;
-    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("FEC-123", ix, iy, { width: iW });
-    iy += 10;
-    doc.fontSize(7.5).fillColor(CAT_COLORS.ink).font("Helvetica").text("Fecho de Cremona 3 pontos", ix, iy, { width: iW });
-    iy += 9;
-    // Quantidade
-    doc.fontSize(6).fillColor(CAT_COLORS.muted).font("Helvetica").text("QUANTIDADE", ix, iy, { width: iW * 0.4 });
-    doc.fontSize(9).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("6 un.", ix, iy + 7, { width: iW * 0.4 });
-    // Barcode à direita
-    doc.image(sampleBarcodePng, ix + iW * 0.42, iy, { width: iW * 0.58, height: 22 });
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("REFERÊNCIA", ix, iy, { width: iW });
+    iy += 15;
+    doc.fontSize(20).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("FEC-123", ix, iy, { width: iW });
+    iy += 26;
+    doc.fontSize(13).fillColor(CAT_COLORS.ink).font("Helvetica").text("Fecho de Cremona 3 pontos", ix, iy, { width: iW });
+    iy += 18;
+    // Quantidade à esquerda + barcode à direita
+    const qW8 = iW * 0.38;
+    doc.fontSize(11).fillColor(CAT_COLORS.muted).font("Helvetica").text("QUANTIDADE", ix, iy, { width: qW8 });
+    doc.fontSize(18).fillColor(CAT_COLORS.ink).font("Helvetica-Bold").text("6 un.", ix, iy + 14, { width: qW8 });
+    doc.image(sampleBarcodePng, ix + qW8 + 10, iy, { width: iW - qW8 - 10, height: 44 });
   });
 
   doc.end();

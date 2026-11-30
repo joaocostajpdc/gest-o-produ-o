@@ -1397,7 +1397,7 @@ export interface PowderLabelData {
   ral?: string | null;
 }
 
-const POWDER_LABEL_HEIGHT = 90 * 2.83465;
+const POWDER_LABEL_HEIGHT = 70 * 2.83465;
 const PW_MARGIN = 10;
 const PW_LOGO_SIZE = 30;
 
@@ -1539,6 +1539,8 @@ export interface PowderLacagemLabelData {
   lacagem: string;
   /** Número da OS (ex.: "2026/546") */
   os: string;
+  /** Observações opcionais (ex.: "Lote A — 20 kg") */
+  observations?: string;
 }
 
 const POWDER_LACAGEM_LABEL_HEIGHT = 70 * 2.83465; // ≈ 198.4 pt
@@ -1627,6 +1629,22 @@ function renderPowderLacagemLabelPage(
     .font("Helvetica-Bold")
     .text(data.lacagem, margin, y, { width, height: 13, ellipsis: true });
   y += 14;
+
+  // ── Observações (opcional) ───────────────────────────────────────────────
+  if (data.observations) {
+    doc
+      .fontSize(7)
+      .fillColor(COLORS.muted)
+      .font("Helvetica")
+      .text("OBS.", margin, y, { width, height: 9, ellipsis: true });
+    y += 9;
+    doc
+      .fontSize(8.5)
+      .fillColor(COLORS.ink)
+      .font("Helvetica")
+      .text(data.observations, margin, y, { width, height: 11, ellipsis: true });
+    y += 13;
+  }
 
   // ── OS + código de barras ────────────────────────────────────────────────
   // OS label + número à esquerda; código de barras à direita

@@ -32,9 +32,10 @@ labelsRouter.get("/catalog", async (_req, res) => {
  *   referenciaPo — referência comercial do pó (obrigatório)
  *   lacagem      — nome da lacagem de destino (obrigatório)
  *   os           — número da OS (obrigatório)
+ *   observations — observações opcionais (opcional)
  */
 labelsRouter.get("/powder-lacagem", async (req, res) => {
-  const { codigoPo, referenciaPo, lacagem, os } = req.query as Record<string, string>;
+  const { codigoPo, referenciaPo, lacagem, os, observations } = req.query as Record<string, string>;
 
   if (!codigoPo || !referenciaPo || !lacagem || !os) {
     res.status(400).json({ error: "Parâmetros obrigatórios: codigoPo, referenciaPo, lacagem, os." });
@@ -42,7 +43,7 @@ labelsRouter.get("/powder-lacagem", async (req, res) => {
   }
 
   try {
-    await streamPowderLacagemLabelPdf(res, { codigoPo, referenciaPo, lacagem, os });
+    await streamPowderLacagemLabelPdf(res, { codigoPo, referenciaPo, lacagem, os, observations: observations || undefined });
   } catch (err) {
     if (!res.headersSent) {
       console.error("[labels/powder-lacagem] erro ao gerar etiqueta:", err);

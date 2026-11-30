@@ -543,9 +543,16 @@ function PowderDialog({
   const [copies, setCopies] = useState("1");
   // Etiqueta para Lacagem
   const [lacagemOs, setLacagemOs] = useState("");
+  const [lacagemSupplierId, setLacagemSupplierId] = useState("");
+  const [lacagemKg, setLacagemKg] = useState(String(powder.quantityKg).replace(".", ","));
+  const [lacagemObs, setLacagemObs] = useState("");
   const [lacagemBusy, setLacagemBusy] = useState(false);
   const [lacagemError, setLacagemError] = useState<string | null>(null);
   const [lacagemDone, setLacagemDone] = useState(false);
+
+  useEffect(() => {
+    setLacagemKg(String(powder.quantityKg).replace(".", ","));
+  }, [powder.quantityKg]);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({
     referencia: powder.referencia,
@@ -625,19 +632,34 @@ function PowderDialog({
   async function downloadLacagemLabel(e: FormEvent) {
     e.preventDefault();
     const os = lacagemOs.trim();
-    if (!os) return;
+    const kg = parseKg(lacagemKg);
+    if (!os) { setLacagemError("Indica o nº da OS."); return; }
+    if (!lacagemSupplierId) { setLacagemError("Seleciona a lacagem de destino."); return; }
+    if (!Number.isFinite(kg) || kg <= 0) { setLacagemError("Indica a quantidade em kg."); return; }
     setLacagemBusy(true);
     setLacagemError(null);
     setLacagemDone(false);
     try {
-      const lacagem = powder.location === "LAVAGENS" ? (powder.supplier?.name ?? "Lacagem") : "Lacagem";
+      // 1. Saída automática do pó para a lacagem selecionada
+      const supplier = suppliers.find((s) => s.id === lacagemSupplierId);
+      const lacagemName = supplier?.name ?? "Lacagem";
+      const updated = await api.post<Powder>(`/powders/${powder.id}/movements`, {
+        type: "SAIDA",
+        quantityKg: kg,
+        location: "LAVAGENS",
+        supplierId: lacagemSupplierId,
+        notes: `Enviado para ${lacagemName} — OS ${os}${lacagemObs ? ` — ${lacagemObs}` : ""}`,
+      });
+      onChanged(updated);
+      // 2. Gerar e fazer download da etiqueta PDF
       const params = new URLSearchParams({
         codigoPo: powder.codigo,
         referenciaPo: [powder.marcaPo, powder.referencia, powder.ral ? `RAL ${powder.ral.replace(/^ral\s*/i, "")}` : ""]
           .filter(Boolean)
           .join(" "),
-        lacagem,
+        lacagem: lacagemName,
         os,
+        ...(lacagemObs ? { observations: lacagemObs } : {}),
       });
       const blob = await api.getBlob(`/labels/powder-lacagem?${params}`);
       downloadBlob(blob, `etiqueta-po-lacagem-${os.replace(/\//g, "-")}.pdf`);
@@ -878,29 +900,44 @@ function PowderDialog({
           )}
         </div>
 
-        {/* Etiqueta para lacagem — 102mm × 70mm para acompanhar o pó */}
+        {/* Etiqueta para lacagem — 102mm × 70mm; dá saída automática do pó */}
         <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 8, background: "var(--color-surface, #f8fafc)", border: "1px solid var(--color-border)" }}>
           <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
             📦 Etiqueta para lacagem
           </div>
-          <form onSubmit={downloadLacagemLabel} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div style={{ flex: 1, minWidth: 140 }}>
-              <label style={{ fontSize: 12 }}>Nº OS</label>
-              <input
-                type="text"
-                value={lacagemOs}
-                onChange={(e) => setLacagemOs(e.target.value)}
-                placeholder="Ex.: 2026/546"
-                required
-                style={{ width: "100%" }}
-              />
+          <form onSubmit={downloadLacagemLabel} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="form-grid">
+              <div>
+                <label style={{ fontSize: 12 }}>Lacagem destino</label>
+                <select value={lacagemSupplierId} onChange={(e) => setLacagemSupplierId(e.target.value)} required>
+                  <option value="">Selecionar lacagem…</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 12 }}>Nº OS</label>
+                <input type="text" value={lacagemOs} onChange={(e) => setLacagemOs(e.target.value)} placeholder="Ex.: 2026/546" required />
+              </div>
+              <div>
+                <label style={{ fontSize: 12 }}>Quantidade (kg) — saída</label>
+                <input type="text" inputMode="decimal" value={lacagemKg} onChange={(e) => setLacagemKg(e.target.value)} placeholder="Ex.: 20" required />
+              </div>
+              <div>
+                <label style={{ fontSize: 12 }}>Observações (opcional)</label>
+                <input type="text" value={lacagemObs} onChange={(e) => setLacagemObs(e.target.value)} placeholder="Ex.: Lote A" />
+              </div>
             </div>
-            <button className="btn secondary" type="submit" disabled={lacagemBusy || !lacagemOs.trim()}>
-              {lacagemBusy ? "A gerar..." : "Imprimir"}
-            </button>
+            <div>
+              <button className="btn secondary" type="submit"
+                disabled={lacagemBusy || !lacagemOs.trim() || !lacagemSupplierId || !lacagemKg.trim()}>
+                {lacagemBusy ? "A registar…" : "Registar saída e imprimir"}
+              </button>
+            </div>
           </form>
           {lacagemError && <p className="error-text" style={{ marginTop: 6, marginBottom: 0 }}>{lacagemError}</p>}
-          {lacagemDone && <p style={{ color: "#16a34a", fontWeight: 600, marginTop: 6, marginBottom: 0 }}>✓ Etiqueta gerada</p>}
+          {lacagemDone && <p style={{ color: "#16a34a", fontWeight: 600, marginTop: 6, marginBottom: 0 }}>✓ Saída registada e etiqueta gerada</p>}
         </div>
 
         {powder.movements && powder.movements.length > 0 && (

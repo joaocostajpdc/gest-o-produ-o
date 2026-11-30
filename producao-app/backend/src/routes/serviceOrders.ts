@@ -448,7 +448,11 @@ serviceOrdersRouter.get(
       return res.status(400).json({ error: `Lote ${lotIndex + 1} não existe (total: ${lots.length}).` });
     }
 
-    await streamChapasLabelPdf(res, data, lots[lotIndex]);
+    const lot = lots[lotIndex];
+    // Lote único sem "Artigo N": usar a referência do produto da OS
+    if (!lot.referencia) lot.referencia = data.productExternalId;
+
+    await streamChapasLabelPdf(res, data, lot);
   })
 );
 

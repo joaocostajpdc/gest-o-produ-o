@@ -643,6 +643,26 @@ export function parseChapasLots(specifications: string | null | undefined): Chap
     });
   }
 
+  // Se não encontrou nenhum bloco "Artigo N", tratar a OS inteira como 1 lote único.
+  if (lots.length === 0) {
+    // Extrair campos key: value das specs
+    const fields: Record<string, string> = {};
+    for (const line of specifications.split("\n")) {
+      const m = line.trim().match(/^([^:]+):\s*(.+)$/);
+      if (!m) continue;
+      fields[m[1].trim().toLowerCase()] = m[2].trim();
+    }
+    lots.push({
+      index: 0,
+      total: 1,
+      referencia: "", // será preenchido com productExternalId no route
+      nome: "",
+      acabamento: fields["acabamento"] ?? "—",
+      vRef: fields["v/ref."] ?? fields["v/ref"] ?? fields["referente a"] ?? "—",
+    });
+    return lots;
+  }
+
   // Preencher total em todos os lotes.
   const total = lots.length;
   for (const lot of lots) lot.total = total;

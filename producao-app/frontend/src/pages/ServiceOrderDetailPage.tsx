@@ -170,18 +170,24 @@ export function ServiceOrderDetailPage() {
 
   /** Abre o diálogo de seleção de lotes para Chapas Quinadas. */
   function openChapasDialog() {
-    if (!order?.specifications) return;
     // Parser mínimo de lotes: detecta linhas "Artigo N — REF Nome"
+    const specs = order?.specifications ?? "";
     const headers: { idx: number; ref: string; nome: string }[] = [];
-    for (const line of order.specifications.split("\n")) {
+    for (const line of specs.split("\n")) {
       const m = line.trim().match(/^Artigo\s+\d+\s*[—-]\s*(\S+)\s*(.*)/i);
       if (m) headers.push({ idx: headers.length, ref: m[1], nome: m[2].trim() });
     }
-    const total = headers.length;
-    const lots = headers.map((h) => ({
-      index: h.idx,
-      label: `Lote ${h.idx + 1}/${total} — ${h.ref}${h.nome ? " " + h.nome : ""}`,
-    }));
+    let lots: { index: number; label: string }[];
+    if (headers.length > 0) {
+      const total = headers.length;
+      lots = headers.map((h) => ({
+        index: h.idx,
+        label: `Lote ${h.idx + 1}/${total} — ${h.ref}${h.nome ? " " + h.nome : ""}`,
+      }));
+    } else {
+      // OS com um único artigo sem blocos "Artigo N" — lote único
+      lots = [{ index: 0, label: `Lote 1/1 — ${order?.product?.externalId ?? ""}` }];
+    }
     setChapasLots(lots);
     setChapasDialog(true);
   }

@@ -129,6 +129,10 @@ export function ServiceOrderDetailPage() {
   const [deadlineReason, setDeadlineReason] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [downloadingLabel, setDownloadingLabel] = useState<"barcode" | "product" | "mosquiteira" | null>(null);
+  // Diálogo de seleção de lotes para Chapas Quinadas.
+  const [chapasDialog, setChapasDialog] = useState(false);
+  const [chapasLots, setChapasLots] = useState<{ index: number; label: string }[]>([]);
+  const [downloadingChapasLot, setDownloadingChapasLot] = useState<number | null>(null);
   // Nome da aba (abas da Central, 2026-10-25): "OS <número>".
   useTabTitle(order ? `OS ${order.externalId ?? ""}`.trim() : undefined);
 
@@ -161,6 +165,38 @@ export function ServiceOrderDetailPage() {
       );
     } finally {
       setDownloadingLabel(null);
+    }
+  }
+
+  /** Abre o diálogo de seleção de lotes para Chapas Quinadas. */
+  function openChapasDialog() {
+    if (!order?.specifications) return;
+    // Parser mínimo de lotes: detecta linhas "Artigo N — REF Nome"
+    const headers: { idx: number; ref: string; nome: string }[] = [];
+    for (const line of order.specifications.split("\n")) {
+      const m = line.trim().match(/^Artigo\s+\d+\s*[—-]\s*(\S+)\s*(.*)/i);
+      if (m) headers.push({ idx: headers.length, ref: m[1], nome: m[2].trim() });
+    }
+    const total = headers.length;
+    const lots = headers.map((h) => ({
+      index: h.idx,
+      label: `Lote ${h.idx + 1}/${total} — ${h.ref}${h.nome ? " " + h.nome : ""}`,
+    }));
+    setChapasLots(lots);
+    setChapasDialog(true);
+  }
+
+  async function downloadChapasLot(lotIndex: number) {
+    if (!id) return;
+    setDownloadingChapasLot(lotIndex);
+    setActionError(null);
+    try {
+      const blob = await api.getBlob(`/service-orders/${id}/label-chapas?lotIndex=${lotIndex}`);
+      downloadBlob(blob, `etiqueta-chapa-${order?.externalId ?? id}-lote${lotIndex + 1}.pdf`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Erro ao gerar a etiqueta.");
+    } finally {
+      setDownloadingChapasLot(null);
     }
   }
 
@@ -336,6 +372,16 @@ export function ServiceOrderDetailPage() {
                 title="Etiqueta de mosquiteira — uma por unidade física"
               >
                 {downloadingLabel === "mosquiteira" ? "A gerar..." : "Etiqueta de Mosquiteira"}
+              </button>
+            )}
+            {order.product.category === "Chapas Quinadas" && (
+              <button
+                className="btn secondary"
+                disabled={downloadingChapasLot !== null}
+                onClick={openChapasDialog}
+                title="Etiqueta de chapa quinada — uma por lote"
+              >
+                Etiqueta de Chapa Quinada
               </button>
             )}
           </div>
@@ -566,6 +612,54 @@ export function ServiceOrderDetailPage() {
       )}
 
       {tab === "historico" && <HistoricoTab history={history} />}
+
+      {/* Diálogo de seleção de lotes para Chapas Quinadas */}
+      {chapasDialog && (
+        <div
+          style={{
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            zIndex: 1000,
+          }}
+          onClick={() => setChapasDialog(false)}
+        >
+          <div
+            style={{
+              background: "var(--card-bg, #fff)", borderRadius: 10, padding: "20px 24px",
+              minWidth: 280, maxWidth: 420, boxShadow: "0 8px 32px rgba(0,0,0,0.18)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>Etiqueta de Chapa Quinada</h3>
+            <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--muted, #667085)" }}>
+              Seleciona o lote para imprimir a etiqueta.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {chapasLots.map((lot) => (
+                <button
+                  key={lot.index}
+                  className="btn secondary"
+                  disabled={downloadingChapasLot !== null}
+                  onClick={() => downloadChapasLot(lot.index)}
+                  style={{ textAlign: "left", justifyContent: "flex-start" }}
+                >
+                  {downloadingChapasLot === lot.index ? "A gerar..." : lot.label}
+                </button>
+              ))}
+              {chapasLots.length === 0 && (
+                <p style={{ color: "var(--muted, #667085)", fontSize: 13 }}>
+                  Não foram encontrados lotes nas Características do Produto.
+                </p>
+              )}
+            </div>
+            <div style={{ marginTop: 16, textAlign: "right" }}>
+              <button className="btn secondary" onClick={() => setChapasDialog(false)}>
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

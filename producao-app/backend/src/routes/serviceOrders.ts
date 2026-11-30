@@ -32,6 +32,8 @@ import {
   streamProductLabelPdf,
   streamPanelLabelPdfV2,
   streamMosquiteiraLabelPdf,
+  streamChapasLabelPdf,
+  parseChapasLots,
   LabelOrderData,
 } from "../services/labelPdfService";
 import { PUBLIC_APP_URL } from "../config/publicUrl";
@@ -361,7 +363,7 @@ serviceOrdersRouter.get(
 // rota /label-mosquiteira abaixo; alargar a mais categorias no futuro é
 // apenas acrescentar aqui).
 // ---------------------------------------------------------------------------
-const LABEL_CATEGORIES = ["Painéis", "Mosquiteiras"];
+const LABEL_CATEGORIES = ["Painéis", "Mosquiteiras", "Chapas Quinadas"];
 
 async function loadLabelOrderData(orderId: string): Promise<LabelOrderData | { error: string; status: number }> {
   const order = await prisma.serviceOrder.findUnique({
@@ -421,6 +423,32 @@ serviceOrdersRouter.get(
     const data = await loadLabelOrderData(req.params.id);
     if ("error" in data) return res.status(data.status).json({ error: data.error });
     await streamMosquiteiraLabelPdf(res, data);
+  })
+);
+
+// Etiqueta de Chapa Quinada — um lote de cada vez.
+// Query params: lotIndex (0-based, obrigatório).
+serviceOrdersRouter.get(
+  "/:id/label-chapas",
+  requirePermission("serviceOrders:read"),
+  asyncHandler(async (req, res) => {
+    const data = await loadLabelOrderData(req.params.id);
+    if ("error" in data) return res.status(data.status).json({ error: data.error });
+
+    const lotIndex = parseInt(String(req.query.lotIndex ?? ""), 10);
+    if (isNaN(lotIndex) || lotIndex < 0) {
+      return res.status(400).json({ error: "Parâmetro lotIndex inválido." });
+    }
+
+    const lots = parseChapasLots(data.specifications);
+    if (!lots.length) {
+      return res.status(400).json({ error: "Não foram encontrados lotes nas Características do Produto." });
+    }
+    if (lotIndex >= lots.length) {
+      return res.status(400).json({ error: `Lote ${lotIndex + 1} não existe (total: ${lots.length}).` });
+    }
+
+    await streamChapasLabelPdf(res, data, lots[lotIndex]);
   })
 );
 

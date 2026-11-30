@@ -560,6 +560,203 @@ function renderProductLabelPage(
     });
 }
 
+// ---------------------------------------------------------------------------
+// Etiqueta de Chapa Quinada — 102mm de largura, altura dinâmica.
+//
+// As especificações de uma OS de Chapa Quinada têm vários blocos "Artigo N":
+//
+//   Artigo 1 — DCCHQ000 Chapa Quinada  Soleiras
+//   Acabamento: L. 1100 Sablê
+//   Dimensões: 420x20x10x3000
+//   Quant.: 6,00 uni
+//   V/Ref.: Barbosa e Silva
+//
+//   Artigo 2 — ...
+//
+// Cada bloco é um "lote". A etiqueta mostra o lote X/N de forma destacada,
+// sem as dimensões (apenas Referência, Acabamento e V/Ref. do cliente).
+// ---------------------------------------------------------------------------
+
+export interface ChapasLot {
+  /** Índice 0-based no array de lotes. */
+  index: number;
+  /** Total de lotes nesta OS. */
+  total: number;
+  /** Código de referência do artigo (ex.: "DCCHQ000"). */
+  referencia: string;
+  /** Nome do artigo após o código (ex.: "Chapa Quinada  Soleiras"). */
+  nome: string;
+  /** Valor de Acabamento. */
+  acabamento: string;
+  /** Valor de V/Ref. (referência do cliente). */
+  vRef: string;
+}
+
+/**
+ * Lê o texto livre de especificações de uma OS de Chapas Quinadas e devolve
+ * um array de lotes, um por bloco "Artigo N — …".
+ */
+export function parseChapasLots(specifications: string | null | undefined): ChapasLot[] {
+  if (!specifications) return [];
+
+  // Divide em blocos separados por linhas vazias (ou pelo início de "Artigo N").
+  const blocks: string[][] = [];
+  let current: string[] = [];
+  for (const raw of specifications.split("\n")) {
+    const line = raw.trim();
+    if (!line) {
+      if (current.length) { blocks.push(current); current = []; }
+      continue;
+    }
+    // Novo bloco quando começa com "Artigo N — …" e já há um bloco em curso.
+    if (/^Artigo\s+\d+\s*[—-]/i.test(line) && current.length) {
+      blocks.push(current); current = [];
+    }
+    current.push(line);
+  }
+  if (current.length) blocks.push(current);
+
+  const lots: ChapasLot[] = [];
+  for (const block of blocks) {
+    const header = block[0] ?? "";
+    // "Artigo N — REFCODE Resto do nome"
+    const headerMatch = header.match(/^Artigo\s+\d+\s*[—-]\s*(\S+)\s*(.*)/i);
+    if (!headerMatch) continue;
+
+    const referencia = headerMatch[1].trim();
+    const nome = headerMatch[2].trim();
+
+    const fields: Record<string, string> = {};
+    for (const line of block.slice(1)) {
+      const m = line.match(/^([^:]+):\s*(.+)$/);
+      if (!m) continue;
+      fields[m[1].trim().toLowerCase()] = m[2].trim();
+    }
+
+    lots.push({
+      index: lots.length,
+      total: 0, // preenchido abaixo
+      referencia,
+      nome,
+      acabamento: fields["acabamento"] ?? "—",
+      vRef: fields["v/ref."] ?? fields["v/ref"] ?? fields["referente a"] ?? "—",
+    });
+  }
+
+  // Preencher total em todos os lotes.
+  const total = lots.length;
+  for (const lot of lots) lot.total = total;
+  return lots;
+}
+
+const CHAPAS_LABEL_WIDTH = 102 * 2.83465; // mm → pt
+const CL_MARGIN = 14;
+
+export async function streamChapasLabelPdf(
+  res: Response,
+  data: LabelOrderData,
+  lot: ChapasLot
+) {
+  const doc = new PDFDocument({
+    size: [CHAPAS_LABEL_WIDTH, 999], // altura calculada depois
+    margin: CL_MARGIN,
+    autoFirstPage: false,
+  });
+
+  // Calcular altura necessária antes de criar a página.
+  // Campos fixos: logo+nome (≈70pt) + separador + OS + Ref + Acabamento + V/Ref + lote
+  const lineH = 18;
+  const loteH = 36; // "LOTE X/N" em tamanho grande
+  const contentH =
+    CL_MARGIN + 32 + 8 + 10 + // logo
+    13 + 10 + // "MINHO FERRAGENS" + subtítulo
+    8 + // separador
+    lineH * 4 + // OS, Ref, Acabamento, V/Ref
+    6 + loteH + // lote
+    CL_MARGIN;
+
+  doc.addPage({ size: [CHAPAS_LABEL_WIDTH, contentH], margin: CL_MARGIN });
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="etiqueta-chapa-${sanitizeFilename(data.externalId)}-lote${lot.index + 1}.pdf"`
+  );
+  doc.pipe(res);
+
+  const width = CHAPAS_LABEL_WIDTH - CL_MARGIN * 2;
+  let y = CL_MARGIN;
+
+  // Logótipo centrado.
+  const logoSize = 32;
+  const logoX = CL_MARGIN + (width - logoSize) / 2;
+  doc.image(LOGO_PNG, logoX, y, { width: logoSize, height: logoSize });
+  y += logoSize + 6;
+
+  doc
+    .fontSize(11)
+    .fillColor(COLORS.ink)
+    .font("Helvetica-Bold")
+    .text("MINHO FERRAGENS", CL_MARGIN, y, { width, align: "center" });
+  y += 13;
+  doc
+    .fontSize(7)
+    .fillColor(COLORS.muted)
+    .font("Helvetica-Oblique")
+    .text("JPDC - MYNHOFERRAGENS, LDA", CL_MARGIN, y, { width, align: "center" });
+  y += 10;
+
+  // Separador.
+  doc
+    .moveTo(CL_MARGIN, y)
+    .lineTo(CHAPAS_LABEL_WIDTH - CL_MARGIN, y)
+    .strokeColor(COLORS.border)
+    .lineWidth(1)
+    .stroke();
+  y += 8;
+
+  // Campos de dados.
+  const field = (label: string, value: string) => {
+    doc
+      .fontSize(7)
+      .fillColor(COLORS.muted)
+      .font("Helvetica-Bold")
+      .text(label.toUpperCase(), CL_MARGIN, y, { width, height: 9, ellipsis: true });
+    y += 9;
+    doc
+      .fontSize(9)
+      .fillColor(COLORS.ink)
+      .font("Helvetica-Bold")
+      .text(value, CL_MARGIN, y, { width, height: 12, ellipsis: true });
+    y += 14;
+  };
+
+  field("Ordem de Serviço", data.externalId);
+  field("Referência", lot.referencia + (lot.nome ? " — " + lot.nome : ""));
+  field("Acabamento", lot.acabamento);
+  field("V/Ref.", lot.vRef);
+
+  // Lote X/N — destacado.
+  y += 4;
+  doc
+    .roundedRect(CL_MARGIN, y, width, loteH, 4)
+    .fillColor(COLORS.specBg)
+    .fill();
+  doc
+    .fontSize(7.5)
+    .fillColor(COLORS.primary)
+    .font("Helvetica-Bold")
+    .text("LOTE", CL_MARGIN, y + 5, { width, align: "center" });
+  doc
+    .fontSize(20)
+    .fillColor(COLORS.primary)
+    .font("Helvetica-Bold")
+    .text(`${lot.index + 1}/${lot.total}`, CL_MARGIN, y + 13, { width, align: "center" });
+
+  doc.end();
+}
+
 export async function streamProductLabelPdf(res: Response, data: LabelOrderData) {
   const [barcodePng, siteQrPng] = await Promise.all([
     generateBarcode(data.externalId),

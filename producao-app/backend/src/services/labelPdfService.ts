@@ -686,7 +686,7 @@ export async function streamChapasLabelPdf(
   // Calcular altura necessária antes de criar a página.
   // Campos fixos: logo+nome (≈70pt) + separador + OS + Ref + Acabamento + V/Ref + lote
   const lineH = 18;
-  const loteH = 36; // "LOTE X/N" em tamanho grande
+  const loteH = 52; // "LOTE" + "X/N" em tamanho grande
   const contentH =
     CL_MARGIN + 32 + 8 + 10 + // logo
     13 + 10 + // "MINHO FERRAGENS" + subtítulo
@@ -763,16 +763,18 @@ export async function streamChapasLabelPdf(
     .roundedRect(CL_MARGIN, y, width, loteH, 4)
     .fillColor(COLORS.specBg)
     .fill();
+  // "LOTE" pequeno em cima, centrado na caixa
   doc
-    .fontSize(7.5)
+    .fontSize(8)
     .fillColor(COLORS.primary)
     .font("Helvetica-Bold")
-    .text("LOTE", CL_MARGIN, y + 5, { width, align: "center" });
+    .text("LOTE", CL_MARGIN, y + 8, { width, align: "center" });
+  // "X/N" grande logo abaixo
   doc
-    .fontSize(20)
+    .fontSize(22)
     .fillColor(COLORS.primary)
     .font("Helvetica-Bold")
-    .text(`${lot.index + 1}/${lot.total}`, CL_MARGIN, y + 13, { width, align: "center" });
+    .text(`${lot.index + 1}/${lot.total}`, CL_MARGIN, y + 20, { width, align: "center" });
 
   doc.end();
 }

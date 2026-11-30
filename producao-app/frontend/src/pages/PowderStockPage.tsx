@@ -541,6 +541,11 @@ function PowderDialog({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [copies, setCopies] = useState("1");
+  // Etiqueta para Lacagem
+  const [lacagemOs, setLacagemOs] = useState("");
+  const [lacagemBusy, setLacagemBusy] = useState(false);
+  const [lacagemError, setLacagemError] = useState<string | null>(null);
+  const [lacagemDone, setLacagemDone] = useState(false);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({
     referencia: powder.referencia,
@@ -614,6 +619,34 @@ function PowderDialog({
       setError(err instanceof Error ? err.message : "Erro ao gerar a etiqueta.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function downloadLacagemLabel(e: FormEvent) {
+    e.preventDefault();
+    const os = lacagemOs.trim();
+    if (!os) return;
+    setLacagemBusy(true);
+    setLacagemError(null);
+    setLacagemDone(false);
+    try {
+      const lacagem = powder.location === "LAVAGENS" ? (powder.supplier?.name ?? "Lacagem") : "Lacagem";
+      const params = new URLSearchParams({
+        codigoPo: powder.codigo,
+        referenciaPo: [powder.marcaPo, powder.referencia, powder.ral ? `RAL ${powder.ral.replace(/^ral\s*/i, "")}` : ""]
+          .filter(Boolean)
+          .join(" "),
+        lacagem,
+        os,
+      });
+      const blob = await api.getBlob(`/labels/powder-lacagem?${params}`);
+      downloadBlob(blob, `etiqueta-po-lacagem-${os.replace(/\//g, "-")}.pdf`);
+      setLacagemDone(true);
+      setTimeout(() => setLacagemDone(false), 3000);
+    } catch (err) {
+      setLacagemError(err instanceof Error ? err.message : "Erro ao gerar a etiqueta.");
+    } finally {
+      setLacagemBusy(false);
     }
   }
 
@@ -843,6 +876,31 @@ function PowderDialog({
               </button>
             </>
           )}
+        </div>
+
+        {/* Etiqueta para lacagem — 102mm × 70mm para acompanhar o pó */}
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 8, background: "var(--color-surface, #f8fafc)", border: "1px solid var(--color-border)" }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
+            📦 Etiqueta para lacagem
+          </div>
+          <form onSubmit={downloadLacagemLabel} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <label style={{ fontSize: 12 }}>Nº OS</label>
+              <input
+                type="text"
+                value={lacagemOs}
+                onChange={(e) => setLacagemOs(e.target.value)}
+                placeholder="Ex.: 2026/546"
+                required
+                style={{ width: "100%" }}
+              />
+            </div>
+            <button className="btn secondary" type="submit" disabled={lacagemBusy || !lacagemOs.trim()}>
+              {lacagemBusy ? "A gerar..." : "Imprimir"}
+            </button>
+          </form>
+          {lacagemError && <p className="error-text" style={{ marginTop: 6, marginBottom: 0 }}>{lacagemError}</p>}
+          {lacagemDone && <p style={{ color: "#16a34a", fontWeight: 600, marginTop: 6, marginBottom: 0 }}>✓ Etiqueta gerada</p>}
         </div>
 
         {powder.movements && powder.movements.length > 0 && (

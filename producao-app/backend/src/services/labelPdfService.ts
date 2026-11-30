@@ -1518,6 +1518,173 @@ export async function streamPowderLabelPdf(res: Response, data: PowderLabelData,
   doc.end();
 }
 
+// ---------------------------------------------------------------------------
+// Etiqueta de Pó para Lacagem — 102mm × 70mm (Brother QL-1100)
+//
+// Etiqueta de expedição: acompanha a caixa de pó quando enviada para a
+// lacagem. Campos: código + referência do pó, lacagem de destino, número
+// de OS e código de barras da OS.
+//
+// Dimensões: 102mm × 70mm — ligeiramente menor que a etiqueta de stock de
+// pó (90mm de altura). Usar DK-11240 (102×90mm) cortado, ou rolo contínuo
+// DK-22243 configurado para 70mm.
+// ---------------------------------------------------------------------------
+
+export interface PowderLacagemLabelData {
+  /** Código interno do pó (ex.: "PO-2026/042") */
+  codigoPo: string;
+  /** Referência comercial do pó (ex.: "Interpon D1036 RAL 9005") */
+  referenciaPo: string;
+  /** Nome da lacagem de destino (ex.: "Lacagem Norte, Lda.") */
+  lacagem: string;
+  /** Número da OS (ex.: "2026/546") */
+  os: string;
+}
+
+const POWDER_LACAGEM_LABEL_HEIGHT = 70 * 2.83465; // ≈ 198.4 pt
+
+function renderPowderLacagemLabelPage(
+  doc: PDFKit.PDFDocument,
+  data: PowderLacagemLabelData,
+  barcodePng: Buffer
+) {
+  const margin = PW_MARGIN;
+  const width = PRODUCT_LABEL_WIDTH - margin * 2;
+
+  // ── Cabeçalho: logótipo + empresa ────────────────────────────────────────
+  doc.image(LOGO_PNG, margin, margin, { width: PW_LOGO_SIZE, height: PW_LOGO_SIZE });
+  const headerX = margin + PW_LOGO_SIZE + 8;
+  const headerWidth = width - PW_LOGO_SIZE - 8;
+  doc
+    .fontSize(11)
+    .fillColor(COLORS.ink)
+    .font("Helvetica-Bold")
+    .text("MINHO FERRAGENS", headerX, margin + 4, { width: headerWidth, height: 13, ellipsis: true });
+  doc
+    .fontSize(6.5)
+    .fillColor(COLORS.muted)
+    .font("Helvetica-Oblique")
+    .text("JPDC - MYNHOFERRAGENS, LDA", headerX, margin + 18, { width: headerWidth, height: 9, ellipsis: true });
+
+  let y = margin + PW_LOGO_SIZE + 6;
+  doc
+    .moveTo(margin, y)
+    .lineTo(PRODUCT_LABEL_WIDTH - margin, y)
+    .strokeColor(COLORS.border)
+    .lineWidth(0.75)
+    .stroke();
+  y += 7;
+
+  // ── Título da etiqueta ───────────────────────────────────────────────────
+  doc
+    .fontSize(7.5)
+    .fillColor(COLORS.muted)
+    .font("Helvetica-Bold")
+    .text("ETIQUETA DE PÓ PARA LACAGEM", margin, y, { width, height: 10, ellipsis: true });
+  y += 11;
+
+  doc
+    .moveTo(margin, y)
+    .lineTo(PRODUCT_LABEL_WIDTH - margin, y)
+    .strokeColor(COLORS.border)
+    .lineWidth(0.5)
+    .stroke();
+  y += 6;
+
+  // ── Pó: código + referência ──────────────────────────────────────────────
+  doc
+    .fontSize(7)
+    .fillColor(COLORS.muted)
+    .font("Helvetica")
+    .text("PÓ", margin, y, { width, height: 9, ellipsis: true });
+  y += 9;
+
+  doc
+    .fontSize(10)
+    .fillColor(COLORS.ink)
+    .font("Helvetica-Bold")
+    .text(data.codigoPo, margin, y, { width, height: 13, ellipsis: true });
+  y += 13;
+
+  doc
+    .fontSize(8.5)
+    .fillColor(COLORS.ink)
+    .font("Helvetica")
+    .text(data.referenciaPo, margin, y, { width, height: 11, ellipsis: true });
+  y += 12;
+
+  // ── Lacagem de destino ───────────────────────────────────────────────────
+  doc
+    .fontSize(7)
+    .fillColor(COLORS.muted)
+    .font("Helvetica")
+    .text("LACAGEM DESTINO", margin, y, { width, height: 9, ellipsis: true });
+  y += 9;
+
+  doc
+    .fontSize(10)
+    .fillColor(COLORS.ink)
+    .font("Helvetica-Bold")
+    .text(data.lacagem, margin, y, { width, height: 13, ellipsis: true });
+  y += 14;
+
+  // ── OS + código de barras ────────────────────────────────────────────────
+  // OS label + número à esquerda; código de barras à direita
+  const osSectionWidth = width * 0.42;
+  const barcodeWidth = width - osSectionWidth - 8;
+
+  doc
+    .fontSize(7)
+    .fillColor(COLORS.muted)
+    .font("Helvetica")
+    .text("ORDEM DE SERVIÇO", margin, y, { width: osSectionWidth, height: 9, ellipsis: true });
+
+  doc
+    .fontSize(14)
+    .fillColor(COLORS.ink)
+    .font("Helvetica-Bold")
+    .text(data.os, margin, y + 10, { width: osSectionWidth, height: 18, ellipsis: true });
+
+  // Código de barras da OS — ocupa o espaço restante até ao fim
+  const barcodeAvail = POWDER_LACAGEM_LABEL_HEIGHT - y - margin;
+  const barcodeH = Math.min(barcodeAvail - 2, 50);
+  doc.image(barcodePng, margin + osSectionWidth + 8, y, {
+    fit: [barcodeWidth, barcodeH],
+    align: "center",
+    valign: "center",
+  });
+}
+
+export async function streamPowderLacagemLabelPdf(
+  res: Response,
+  data: PowderLacagemLabelData
+) {
+  const barcodePng = await (async () =>
+    bwipjs.toBuffer({
+      bcid: "code128",
+      text: data.os,
+      scale: 3,
+      height: 12,
+      includetext: true,
+      textxalign: "center",
+      textsize: 8,
+    }))();
+
+  const doc = new PDFDocument({ margin: PW_MARGIN, autoFirstPage: false });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="etiqueta-po-lacagem-${sanitizeFilename(data.os)}.pdf"`
+  );
+  doc.pipe(res);
+
+  doc.addPage({ size: [PRODUCT_LABEL_WIDTH, POWDER_LACAGEM_LABEL_HEIGHT] });
+  renderPowderLacagemLabelPage(doc, data, barcodePng);
+
+  doc.end();
+}
+
 // ============================================================================
 // Etiqueta do Produto — Painéis, leitura de dados melhorada (pedido do
 // utilizador de 2026-10-21: "quero o mesmo género como estava mas que

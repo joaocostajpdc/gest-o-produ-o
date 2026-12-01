@@ -131,6 +131,35 @@ function serializeListItem(order: any, now: Date) {
   };
 }
 
+serviceOrdersRouter.get(
+  "/pending-summary",
+  requirePermission("serviceOrders:read"),
+  asyncHandler(async (_req, res) => {
+    const orders = await prisma.serviceOrder.findMany({
+      where: { status: { in: ["NAO_INICIADA", "EM_PRODUCAO"] } },
+      orderBy: [{ deadlineAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+      take: 8,
+      select: {
+        id: true,
+        externalId: true,
+        status: true,
+        deadlineAt: true,
+        client: { select: { name: true } },
+      },
+    });
+    const now = new Date();
+    res.json(orders.map((order) => {
+      const priority = computePriority(order.deadlineAt, order.status, now);
+      return {
+        ...order,
+        priority,
+        priorityLabel: priority ? PRIORITY_LABELS[priority] : null,
+        priorityColor: priority ? PRIORITY_COLORS[priority] : null,
+      };
+    }));
+  })
+);
+
 // ---------------------------------------------------------------------------
 // Listagem com filtros: prioridade, etapa, fornecedor, cliente.
 // A ordenação por prioridade (mais urgente primeiro, data-limite como

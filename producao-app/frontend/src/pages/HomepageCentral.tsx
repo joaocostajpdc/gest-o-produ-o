@@ -54,12 +54,11 @@ interface ObjSummary {
 interface OSItem {
   id: string;
   externalId: string;
-  client: { id: string; name: string; externalId: string };
+  client: { name: string };
   deadlineAt: string | null;
   priority: string | null;
   priorityLabel: string | null;
   priorityColor: string | null;
-  status: string;
 }
 
 interface PlanItem {
@@ -175,25 +174,40 @@ function WidgetOS() {
   const [list, setList] = useState<OSItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
-    api.get<OSItem[]>("/service-orders?status=NAO_INICIADA,EM_PRODUCAO")
-      .then((r) => setList((r ?? []).slice(0, 8)))
-      .catch(() => undefined)
-      .finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    api.get<OSItem[]>("/service-orders/pending-summary")
+      .then((orders) => { if (active) setList(orders); })
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [attempt]);
+
+  function retry() {
+    setFailed(false);
+    setLoading(true);
+    setAttempt((value) => value + 1);
+  }
 
   return (
     <div className="hw-body">
       {loading ? <p className="hw-load">A carregar…</p>
+      : failed ? <div className="hw-empty" role="alert">
+          <p>Não foi possível carregar as ordens de serviço.</p>
+          <button type="button" className="btn" onClick={retry}>Tentar novamente</button>
+        </div>
       : list.length === 0 ? <p className="hw-empty">Sem ordens de serviço pendentes.</p>
       : (
         <ul className="hw-os-list">
           {list.map((os) => {
             const days = daysLeft(os.deadlineAt);
-            const urgent = os.priority === "CRITICA" || os.priority === "ALTA" || (days != null && days <= 2);
+            const urgent = os.priority === "PRAZO_ULTRAPASSADO" || os.priority === "URGENTE";
             return (
               <li key={os.id}>
-                <Link to={`/ordens-servico/${os.id}`} className={`hw-os-row${urgent ? " hw-os-row--urgent" : ""}`}>
+                <Link to={`/service-orders/${os.id}`} className={`hw-os-row${urgent ? " hw-os-row--urgent" : ""}`}>
                   <span className="hw-os-code">{os.externalId}</span>
                   <span className="hw-os-client">{os.client?.name ?? "—"}</span>
                   <span className="hw-os-right">
@@ -204,7 +218,7 @@ function WidgetOS() {
                       </span>
                     )}
                     {days != null && (
-                      <span className={`hw-os-days${days <= 0 ? " hw-os-days--late" : days <= 2 ? " hw-os-days--warn" : ""}`}>
+                      <span className={`hw-os-days${os.priority === "PRAZO_ULTRAPASSADO" ? " hw-os-days--late" : os.priority === "URGENTE" ? " hw-os-days--warn" : ""}`}>
                         {days < 0 ? `${Math.abs(days)}d atraso` : days === 0 ? "Hoje" : `${days}d`}
                       </span>
                     )}

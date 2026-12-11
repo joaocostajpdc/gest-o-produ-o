@@ -292,15 +292,16 @@ async function apiTests() {
       rows.push([d(20), "u", "Encomenda Cliente 2026/9", "(100) Cliente A", "CV01", "Cola Veda", "5,00", "4", "uni", "0.00 %", "20,00", "A"]);
       const map = parseSalesMapXls(xls(rows));
       assert.equal(map.lines?.length, 7);
+      assert.equal(map.docs.some((x) => x.docNumber === "2026/9"), false); // encomenda anulada fora dos totais
       await importSalesMap("ENCOMENDAS", map, "t.xls");
       await importSalesMap("ENCOMENDAS", parseSalesMapXls(xls(rows)), "t.xls"); // reimportação
-      assert.equal(await prisma.salesDocumentLine.count(), 7);
+      assert.equal(await prisma.salesDocumentLine.count(), 6); // as linhas da anulada não ficam guardadas
       const doc5 = await prisma.salesDocument.findFirst({ where: { docNumber: "2026/5" } });
       assert.equal(doc5?.net, 30); // total do documento igual ao de antes (soma das linhas)
       const l = await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/1" } });
       assert.deepEqual([l?.articleRef, l?.articleName, l?.quantity, l?.unit, l?.unitPrice, l?.clientCode], ["CV01", "Cola Veda", 4, "uni", 5, "100"]);
       assert.equal((await prisma.salesDocument.findFirst({ where: { docNumber: "2026/1" } }))?.clientCode, "100");
-      assert.equal((await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/9" } }))?.cancelled, true);
+      assert.equal(await prisma.salesDocument.count({ where: { docNumber: "2026/9" } }), 0);
     });
     await t("material regular com linhas reais: Cola Veda em atraso e oportunidade criada", async () => {
       const r = await call(ta, `/comercial/${ca.id}/material-regular`);

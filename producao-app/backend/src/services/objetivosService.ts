@@ -88,6 +88,12 @@ function money(raw: string): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
+/** Estado de linha anulada no Goldylocks ("A" ou "Anulada"). Decisão do João (2026-12-11): não conta nos totais. */
+export function isCancelledStatus(status: string | null | undefined) {
+  const s = (status ?? "").trim();
+  return s.toUpperCase() === "A" || /anulad/i.test(s);
+}
+
 function isCredit(docType: string) {
   return /cr[eé]dito|devolu/i.test(docType);
 }
@@ -249,6 +255,7 @@ function parseOrderLinesPages(pages: Item[][]): ParsedMap {
           status: colX.estado != null ? cell("estado").join(" ").trim() || null : null,
         });
       }
+      if (colX.estado != null && isCancelledStatus(cell("estado").join(" "))) return; // anulada: fora dos totais
       const cur = byDoc.get(key);
       if (cur) {
         cur.net = round2(cur.net + net);
@@ -392,6 +399,7 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
         status: colEstado >= 0 ? (cells[colEstado] ?? "").trim() || null : null,
       });
     }
+    if (colEstado >= 0 && isCancelledStatus(cells[colEstado])) continue; // anulada: fora dos totais
     const existing = byDoc.get(key);
     if (existing) {
       existing.net = round2(existing.net + total);
@@ -509,7 +517,7 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
           net: l.net,
           status: l.status,
           // Goldylocks: estado "A" = anulada (confirmado nos dados reais: só documentos inteiros, ao longo do ano)
-          cancelled: /anulad/i.test(l.status ?? "") || (l.status ?? "").trim().toUpperCase() === "A" || /anulad/i.test(l.docType),
+          cancelled: isCancelledStatus(l.status) || /anulad/i.test(l.docType),
           importId: imp.id,
         })),
         skipDuplicates: true,

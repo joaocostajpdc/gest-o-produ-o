@@ -78,6 +78,8 @@ model Client {
   syncedAt       DateTime @default(now())
 
   serviceOrders ServiceOrder[]
+  notes         ClientNote[]
+  opportunities ClientOpportunity[]
 
   @@map("clients")
 }
@@ -914,4 +916,49 @@ model BusinessTarget {
 
   @@unique([kind, periodType, year, period])
   @@map("business_targets")
+}
+
+// ---------------------------------------------------------------------------
+// Ficha de Cliente (2026-12-11) — tabelas novas, apenas aditivas.
+// ---------------------------------------------------------------------------
+
+// Notas internas do comercial sobre o cliente.
+model ClientNote {
+  id         String   @id @default(cuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  authorId   String?
+  authorName String
+  content    String   @db.Text
+  pinned     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([clientId])
+  @@map("client_notes")
+}
+
+// Oportunidades comerciais (material regular em atraso). Uma por cliente,
+// artigo e última compra: evita alertas duplicados; uma compra nova gera
+// outra chave e resolve a anterior.
+model ClientOpportunity {
+  id             String    @id @default(cuid())
+  clientId       String
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  articleKey     String
+  articleName    String
+  lastPurchaseAt DateTime
+  expectedAt     DateTime
+  status         String    @default("ABERTA") // ABERTA | CONTACTADA | ADIADA | RESOLVIDA
+  snoozedUntil   DateTime?
+  contactedAt    DateTime?
+  contactedById  String?
+  notes          String?   @db.Text
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([clientId, articleKey, lastPurchaseAt])
+  @@index([clientId, status])
+  @@map("client_opportunities")
 }

@@ -257,6 +257,7 @@ export function ClientesPage() {
                     <tr
                       key={c.id}
                       style={{ cursor: "pointer" }}
+                      className={c.id === selected?.id ? "client-row-selected" : undefined}
                       onClick={() => setSelected(c.id === selected?.id ? null : c)}
                     >
                       <td>
@@ -300,7 +301,19 @@ export function ClientesPage() {
           </div>
 
           {/* Ficha do cliente — a key força remontagem e limpa o estado ao trocar de cliente */}
-          {selected && <ClientFicha key={selected.id} client={selected} onClose={() => setSelected(null)} />}
+          {selected && (() => {
+            const idx = filtered.findIndex((c) => c.id === selected.id);
+            return (
+              <ClientFicha
+                key={selected.id}
+                client={selected}
+                onClose={() => setSelected(null)}
+                onPrev={idx > 0 ? () => setSelected(filtered[idx - 1]) : undefined}
+                onNext={idx >= 0 && idx < filtered.length - 1 ? () => setSelected(filtered[idx + 1]) : undefined}
+                position={idx >= 0 ? `${idx + 1} / ${filtered.length}` : undefined}
+              />
+            );
+          })()}
         </>
       )}
 
@@ -829,15 +842,32 @@ function PurchaseAlerts({ mat }: { mat: ReturnType<typeof useMaterial> }) {
   );
 }
 
-function ClientFicha({ client, onClose }: { client: Client; onClose: () => void }) {
+function ClientFicha({ client, onClose, onPrev, onNext, position }: {
+  client: Client; onClose: () => void; onPrev?: () => void; onNext?: () => void; position?: string;
+}) {
   const mat = useMaterial(client);
+  // Esc fecha; setas ↑/↓ (fora de campos de texto) mudam de cliente
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowUp" && onPrev) { e.preventDefault(); onPrev(); }
+      else if (e.key === "ArrowDown" && onNext) { e.preventDefault(); onNext(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, onPrev, onNext]);
   return (
-    <div style={{ marginTop: 16 }}>
+    <aside className="client-drawer" role="dialog" aria-label={`Ficha de ${client.name}`}>
+      <div className="client-drawer-head">
+        <h3 title={client.name}>{client.name}</h3>
+        {position && <span style={{ fontSize: 12, color: "var(--color-muted)" }}>{position}</span>}
+        <button className="btn" disabled={!onPrev} onClick={onPrev} title="Cliente anterior (↑)">‹</button>
+        <button className="btn" disabled={!onNext} onClick={onNext} title="Cliente seguinte (↓)">›</button>
+        <button className="btn" onClick={onClose} title="Fechar (Esc)">Fechar</button>
+      </div>
       <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
-          <h3 style={{ margin: 0 }}>{client.name}</h3>
-          <button className="btn" onClick={onClose}>Fechar</button>
-        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px 24px" }}>
           <Detail label="NIF" value={client.taxNumber} />
           <Detail label="Email" value={client.email} />
@@ -863,7 +893,7 @@ function ClientFicha({ client, onClose }: { client: Client; onClose: () => void 
           <PurchaseAlerts mat={mat} />
         </div>
       </div>
-    </div>
+    </aside>
   );
 }
 

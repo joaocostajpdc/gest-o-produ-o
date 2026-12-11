@@ -83,6 +83,8 @@ export const api = {
   put: <T>(path: string, data?: unknown) =>
     request<T>(path, { method: "PUT", body: data !== undefined ? JSON.stringify(data) : undefined }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  patch: <T>(path: string, data?: unknown) =>
+    request<T>(path, { method: "PATCH", body: data !== undefined ? JSON.stringify(data) : undefined }),
   // Envia um ficheiro em bruto (ex.: PDF) no corpo do pedido, em vez de JSON
   // — usado para a importação de Ordens de Serviço a partir de um PDF.
   postFile: <T>(path: string, file: File | Blob, contentType: string) =>

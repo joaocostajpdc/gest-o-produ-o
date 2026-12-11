@@ -78,6 +78,8 @@ model Client {
   syncedAt       DateTime @default(now())
 
   serviceOrders ServiceOrder[]
+  notes         ClientNote[]
+  opportunities ClientOpportunity[]
 
   @@map("clients")
 }
@@ -914,4 +916,78 @@ model BusinessTarget {
 
   @@unique([kind, periodType, year, period])
   @@map("business_targets")
+}
+
+// ---------------------------------------------------------------------------
+// Ficha de Cliente (2026-12-11) — tabelas novas, apenas aditivas.
+// ---------------------------------------------------------------------------
+
+// Notas internas do comercial sobre o cliente.
+model ClientNote {
+  id         String   @id @default(cuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  authorId   String?
+  authorName String
+  content    String   @db.Text
+  pinned     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([clientId])
+  @@map("client_notes")
+}
+
+// Oportunidades comerciais (material regular em atraso). Uma por cliente,
+// artigo e última compra: evita alertas duplicados; uma compra nova gera
+// outra chave e resolve a anterior.
+model ClientOpportunity {
+  id             String    @id @default(cuid())
+  clientId       String
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  articleKey     String
+  articleName    String
+  lastPurchaseAt DateTime
+  expectedAt     DateTime
+  status         String    @default("ABERTA") // ABERTA | CONTACTADA | ADIADA | RESOLVIDA
+  snoozedUntil   DateTime?
+  contactedAt    DateTime?
+  contactedById  String?
+  notes          String?   @db.Text
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([clientId, articleKey, lastPurchaseAt])
+  @@index([clientId, status])
+  @@map("client_opportunities")
+}
+
+// Linhas de artigos dos mapas importados em Objetivos (2026-12-11). Guardadas
+// ao lado de sales_documents (que continua com os totais, inalterados), para o
+// cálculo do material regular. Chave única por documento + nº de linha: uma
+// reimportação substitui as linhas, sem duplicar.
+model SalesDocumentLine {
+  id          String   @id @default(cuid())
+  kind        String
+  docType     String
+  docNumber   String
+  lineNo      Int
+  date        DateTime @db.Date
+  clientCode  String?
+  articleRef  String?
+  articleName String
+  quantity    Float?
+  unit        String?
+  unitPrice   Float?
+  net         Float
+  status      String?
+  cancelled   Boolean  @default(false)
+  importId    String?
+  createdAt   DateTime @default(now())
+
+  @@unique([kind, docType, docNumber, lineNo])
+  @@index([clientCode, date])
+  @@index([kind, date])
+  @@map("sales_document_lines")
 }

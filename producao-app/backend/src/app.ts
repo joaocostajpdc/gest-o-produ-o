@@ -10,6 +10,8 @@ import { stagesRouter, productionLinesRouter } from "./routes/stages";
 import { suppliersRouter } from "./routes/suppliers";
 import { usersRouter } from "./routes/users";
 import { clientsRouter } from "./routes/clients";
+import { requireAuth } from "./middleware/auth";
+import { denyPortfolioUsers } from "./services/clientAccess";
 import { serviceOrdersRouter } from "./routes/serviceOrders";
 import { lacagemGuiasRouter } from "./routes/lacagemGuias";
 import { objetivosRouter } from "./routes/objetivos";
@@ -66,6 +68,13 @@ export function createApp() {
   app.use("/api/production-lines", productionLinesRouter);
   app.use("/api/suppliers", suppliersRouter);
   app.use("/api/users", usersRouter);
+  // Comerciais (carteira): vedadas as áreas que agregam OS de todos os
+  // clientes (2026-12-11). Os restantes perfis não são afetados.
+  app.use(
+    ["/api/reports", "/api/relatorios", "/api/planeamento", "/api/cut-plans", "/api/glass-orders", "/api/lacagem-guias"],
+    requireAuth,
+    denyPortfolioUsers
+  );
   app.use("/api/clients", clientsRouter);
   app.use("/api/service-orders", serviceOrdersRouter);
   app.use("/api/reports", reportsRouter);

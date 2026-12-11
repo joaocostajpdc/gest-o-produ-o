@@ -5,6 +5,7 @@ import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/permissions";
 import { asyncHandler } from "../utils/asyncHandler";
+import { denyPortfolioUsers, serviceOrderScope } from "../services/clientAccess";
 import { canUseFeature, requireFeature } from "../config/featureReleases";
 import { comparePriority, computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
 import { getCurrentProductionMinutes, getStageResidenceMinutes, startProduction } from "../services/timeTrackingService";
@@ -42,6 +43,20 @@ import { getServiceOrderHistory, logHistoryEvent } from "../services/historyServ
 
 export const serviceOrdersRouter = Router();
 serviceOrdersRouter.use(requireAuth);
+
+// Comerciais só abrem OS dos seus clientes, mesmo pelo URL direto
+// (2026-12-11). Aplica-se a todas as rotas /:id. Administradores e
+// utilizadores da produção mantêm o acesso atual.
+serviceOrdersRouter.param("id", (req, res, next, id) => {
+  serviceOrderScope(req.user)
+    .then(async (scope) => {
+      if (!scope) return next();
+      const ok = await prisma.serviceOrder.count({ where: { AND: [{ id: String(id) }, scope] } });
+      if (!ok) return res.status(404).json({ error: "Ordem de serviço não encontrada." });
+      next();
+    })
+    .catch(next);
+});
 
 const LIST_INCLUDE = {
   client: true,
@@ -134,9 +149,10 @@ function serializeListItem(order: any, now: Date) {
 serviceOrdersRouter.get(
   "/pending-summary",
   requirePermission("serviceOrders:read"),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const osScope = await serviceOrderScope(req.user);
     const orders = await prisma.serviceOrder.findMany({
-      where: { status: { in: ["NAO_INICIADA", "EM_PRODUCAO"] } },
+      where: { AND: [{ status: { in: ["NAO_INICIADA", "EM_PRODUCAO"] } }, ...(osScope ? [osScope] : [])] },
       orderBy: [{ deadlineAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
       take: 8,
       select: {
@@ -172,6 +188,9 @@ serviceOrdersRouter.get(
     const { status, stageId, supplierId, clientId, priority, search, category } = req.query;
 
     const where: any = {};
+    // Comerciais só veem OS dos seus clientes (2026-12-11).
+    const osScope = await serviceOrderScope(req.user);
+    if (osScope) where.AND = [osScope];
     if (status) {
       const statusVal = String(status);
       if (statusVal.includes(",")) {
@@ -489,6 +508,7 @@ serviceOrdersRouter.get(
 // ---------------------------------------------------------------------------
 serviceOrdersRouter.post(
   "/import",
+  denyPortfolioUsers,
   requirePermission("serviceOrders:changeStatus"),
   asyncHandler(async (req, res) => {
     const result = await importPendingServiceOrders(req.user?.id);
@@ -502,6 +522,7 @@ serviceOrdersRouter.post(
 // ficheiro PDF em bruto (Content-Type: application/pdf), não JSON.
 serviceOrdersRouter.post(
   "/import-pdf",
+  denyPortfolioUsers,
   requirePermission("serviceOrders:changeStatus"),
   express.raw({ type: ["application/pdf", "application/octet-stream"], limit: "15mb" }),
   asyncHandler(async (req, res) => {

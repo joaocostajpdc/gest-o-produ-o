@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import { FeatureTestBanner } from "./FeatureTestBanner";
 import { TabsProvider } from "../contexts/TabsContext";
 import { TabPanes, TabStrip } from "./TabStrip";
+import { Breadcrumb } from "./Breadcrumb";
 import logoMark from "../assets/logo-mark.png";
 import {
   IconBox,
@@ -401,6 +402,7 @@ export function Layout() {
   if (typeof window !== "undefined" && window.self !== window.top) {
     return (
       <main className="main-content main-embed">
+        <Breadcrumb path={location.pathname} />
         <Outlet />
       </main>
     );
@@ -668,6 +670,7 @@ export function Layout() {
       {sidebarParts}
       <main className="main-content">
         {menuHoverBanner}
+        <Breadcrumb path={location.pathname} />
         <Outlet />
       </main>
       <ScanOrderHost />

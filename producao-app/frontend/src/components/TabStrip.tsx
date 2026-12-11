@@ -1,3 +1,4 @@
+import { Breadcrumb } from "./Breadcrumb";
 import { useFeature } from "../contexts/FeaturesContext";
 import { MouseEvent as ReactMouseEvent, ReactNode, useEffect, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
@@ -278,6 +279,7 @@ export function TabPanes() {
         return (
           <div key={t.id} className="tab-pane" hidden={!active}>
             <TabIdProvider id={t.id}>
+              <Breadcrumb path={useLive ? here : t.path} />
               <Routes location={useLive ? location : t.path}>
                 {protectedRoutes}
                 <Route path="*" element={<RootPage />} />

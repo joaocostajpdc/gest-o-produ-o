@@ -7,6 +7,7 @@ import { prisma } from "../config/prisma";
 import { createApp } from "../app";
 import { signToken } from "../middleware/auth";
 import { analyzePurchasePatterns, PurchaseLine } from "../services/clientPurchasePatterns";
+import { importSalesMap, parseSalesMapXls } from "../services/objetivosService";
 
 if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")) {
   console.error("Recuso correr: DATABASE_URL não é local.");
@@ -85,6 +86,8 @@ async function apiTests() {
   await prisma.clientNote.deleteMany();
   await prisma.serviceOrder.deleteMany();
   await prisma.salesDocument.deleteMany();
+  await prisma.salesDocumentLine.deleteMany();
+  await prisma.salesImport.deleteMany();
   await prisma.orcamento.deleteMany({ where: { id: { startsWith: "teste-" } } });
   await prisma.client.deleteMany();
   await prisma.appSetting.deleteMany({ where: { key: "clientes.comerciais" } });
@@ -100,7 +103,11 @@ async function apiTests() {
   const ca = await prisma.client.create({ data: { externalId: "100", name: "Cliente A", comercial: "ANA ANTUNES", taxNumber: "PT 501 000 001" } });
   const cb = await prisma.client.create({ data: { externalId: "200", name: "Cliente B", comercial: "Bruno Bastos", taxNumber: "502000002" } });
   const product = await prisma.product.create({ data: { externalId: `P-${Date.now()}`, name: "Portão" } as any });
-  await prisma.serviceOrder.create({ data: { externalId: `OS-${Date.now()}`, clientId: ca.id, productId: product.id, status: "EM_PRODUCAO" } });
+  const day = 86_400_000;
+  await prisma.serviceOrder.create({ data: { externalId: `OS-A1-${Date.now()}`, clientId: ca.id, productId: product.id, status: "EM_PRODUCAO", deadlineAt: new Date(Date.now() + 10 * day) } });
+  await prisma.serviceOrder.create({ data: { externalId: `OS-A2-${Date.now()}`, clientId: ca.id, productId: product.id, status: "SUSPENSA", deadlineAt: new Date(Date.now() - 2 * day) } });
+  await prisma.serviceOrder.create({ data: { externalId: `OS-A3-${Date.now()}`, clientId: ca.id, productId: product.id, status: "CONCLUIDA" } });
+  const osB = await prisma.serviceOrder.create({ data: { externalId: `OS-B1-${Date.now()}`, clientId: cb.id, productId: product.id, status: "NAO_INICIADA" } });
   await prisma.salesDocument.createMany({
     data: [
       { kind: "FATURACAO", docType: "Fatura", docNumber: "T/1", date: new Date(), clientCode: "100", clientName: "Cliente A", gross: 123, net: 100, tax: 23, total: 123 },
@@ -134,8 +141,8 @@ async function apiTests() {
     await t("filtros e analytics só com os clientes do comercial", async () => {
       assert.deepEqual((await call(ta, "/comercial/meta")).body.comerciais, ["ANA ANTUNES"]);
       const an = (await call(tb, "/comercial/analytics?periodo=tudo")).body;
-      assert.equal(an.kpis.totalOSGlobal, 0);
-      assert.equal(an.porCliente.length, 0);
+      assert.equal(an.kpis.totalOSGlobal, 1); // só a OS do cliente B (há 4 no total)
+      assert.deepEqual(an.porCliente.map((r: any) => r.clientId), [cb.id]);
     });
     for (const path of ["", "/atividade", "/valores?meses=3", "/notas", "/material-regular"]) {
       await t(`API direta: A não acede a /comercial/:idB${path} (404)`, async () => {
@@ -150,7 +157,11 @@ async function apiTests() {
     await t("atividade: OS pendentes, faturas e orçamentos do próprio cliente", async () => {
       const r = await call(ta, `/comercial/${ca.id}/atividade`);
       assert.equal(r.status, 200);
-      assert.equal(r.body.encomendasPendentes.length, 1);
+      // O.S. pendentes: só NAO_INICIADA/EM_PRODUCAO/SUSPENSA, atrasada primeiro
+      assert.deepEqual(r.body.osPendentes.map((o: any) => o.status), ["SUSPENSA", "EM_PRODUCAO"]);
+      assert.equal(r.body.osPendentes[0].overdue, true);
+      assert.equal(r.body.osPendentes[0].priority, "PRAZO_ULTRAPASSADO");
+      assert.equal(r.body.encomendasPendentes.available, false);
       assert.equal(r.body.faturas.length, 2);
       assert.deepEqual(r.body.orcamentos.map((o: any) => [o.num, o.base]), [["ORC 1", 250]]);
     });
@@ -169,7 +180,7 @@ async function apiTests() {
       assert.equal((await call(tb, `/comercial/${cb.id}/notas/${id}`, { method: "DELETE" })).status, 404);
       assert.equal((await call(ta, `/comercial/${ca.id}/notas/${id}`, { method: "DELETE" })).status, 204);
     });
-    await t("material regular: sem linhas locais devolve a limitação, sem inventar", async () => {
+    await t("material regular: sem linhas importadas devolve a limitação, sem inventar", async () => {
       const r = await call(ta, `/comercial/${ca.id}/material-regular`);
       assert.equal(r.body.available, false);
       assert.equal(r.body.items.length, 0);
@@ -185,16 +196,94 @@ async function apiTests() {
       assert.equal(okB.body.status, "ADIADA");
       assert.equal((await call(tb, "/comercial/oportunidades")).body.items.length, 0); // adiada fica escondida
     });
+    await t("O.S.: comercial não abre nem lista OS de outro cliente; admin mantém acesso", async () => {
+      const os = (tk: string, path: string) => fetch(base.replace("/clients", "/service-orders") + path, { headers: { Authorization: `Bearer ${tk}` } });
+      assert.equal((await os(ta, `/${osB.id}`)).status, 404);
+      assert.equal((await os(ta, `/${osB.id}/history`)).status, 404);
+      assert.equal((await os(tb, `/${osB.id}`)).status, 200);
+      assert.equal((await os(tadm, `/${osB.id}`)).status, 200);
+      const list = await (await os(ta, "/")).json();
+      const ids = (Array.isArray(list) ? list : list.items ?? list.orders ?? []).map((o: any) => o.clientId ?? o.client?.id);
+      assert.ok(ids.length > 0 && ids.every((c: string) => c === ca.id), "lista de OS só com clientes de A");
+    });
     await t("mudança de atribuição do cliente transfere o acesso", async () => {
       await prisma.client.update({ where: { id: cb.id }, data: { comercial: "Ana Antunes" } });
       assert.equal((await call(ta, `/comercial/${cb.id}/atividade`)).status, 200);
       assert.equal((await call(tb, `/comercial/${cb.id}/atividade`)).status, 404);
       assert.equal((await call(tb, "/comercial")).body.length, 0);
     });
-    await t("atribuição manual pelo administrador (app_settings)", async () => {
+    await t("SUPERVISOR não vê todos; sem '*' para não-administradores", async () => {
       assert.equal((await call(ta, "/comercial/atribuicoes")).status, 403);
-      await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ub.id]: ["ana antunes"] } }) });
+      const bad = await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ua.id]: ["*"] } }) });
+      assert.equal(bad.status, 400);
+      // mesmo gravado diretamente, "*" é ignorado
+      await prisma.appSetting.upsert({ where: { key: "clientes.comerciais" }, create: { key: "clientes.comerciais", value: { [ub.id]: ["*"] } }, update: { value: { [ub.id]: ["*"] } } });
+      assert.equal((await call(tb, "/comercial")).body.length, 0);
+      await prisma.appSetting.delete({ where: { key: "clientes.comerciais" } });
+    });
+    await t("nome atribuído a dois utilizadores é recusado", async () => {
+      const r = await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ua.id]: ["Ana Antunes"], [ub.id]: ["ANA ANTUNES"] } }) });
+      assert.equal(r.status, 400);
+    });
+    await t("utilizadores com o mesmo nome: sem correspondência segura, sem acesso", async () => {
+      const dup = await mk("Ana  Antúnes", "OPERARIO");
+      assert.equal((await call(ta, "/comercial")).body.length, 0);
+      assert.equal((await call(token(dup), "/comercial")).body.length, 0);
+      await prisma.user.delete({ where: { id: dup.id } });
+      assert.equal((await call(ta, "/comercial")).body.length, 2);
+    });
+    await t("atribuição explícita pelo administrador substitui a do nome", async () => {
+      const r = await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ub.id]: ["ana antunes"] } }) });
+      assert.equal(r.status, 200);
       assert.equal((await call(tb, "/comercial")).body.length, 2);
+      assert.equal((await call(ta, "/comercial")).body.length, 0); // nome agora é de B
+      await prisma.appSetting.delete({ where: { key: "clientes.comerciais" } });
+    });
+    await t("linhas de artigos: importação sem duplicar e sem alterar totais", async () => {
+      const xls = (rows: string[][]) =>
+        Buffer.from(`<table><tr><td>Data</td><td>Utilizador</td><td>Documento</td><td>Cliente</td><td>Cod.</td><td>Artigo</td><td>Preço Líquido</td><td>Quantidade</td><td>Uni</td><td>Desconto</td><td>Total Líquido</td><td>Estado</td></tr>${rows
+          .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+          .join("")}</table>`);
+      const d = (n: number) => {
+        const x = new Date(Date.now() - n * 86_400_000);
+        return `${String(x.getUTCDate()).padStart(2, "0")}-${String(x.getUTCMonth() + 1).padStart(2, "0")}-${x.getUTCFullYear()}`;
+      };
+      const rows = [160, 130, 100, 70, 40].map((n, i) => [d(n), "u", `Encomenda Cliente 2026/${i + 1}`, "Cliente A", "100", "CV01 - Cola Veda", "5,00", "4", "UN", "0", "20,00", "Satisfeita"]);
+      rows.push([d(40), "u", "Encomenda Cliente 2026/5", "Cliente A", "100", "PAR9 - Parafuso", "1,00", "10", "UN", "0", "10,00", "Satisfeita"]);
+      rows.push([d(20), "u", "Encomenda Cliente 2026/9", "Cliente A", "100", "CV01 - Cola Veda", "5,00", "4", "UN", "0", "20,00", "Anulada"]);
+      const map = parseSalesMapXls(xls(rows));
+      assert.equal(map.lines?.length, 7);
+      await importSalesMap("ENCOMENDAS", map, "t.xls");
+      await importSalesMap("ENCOMENDAS", parseSalesMapXls(xls(rows)), "t.xls"); // reimportação
+      assert.equal(await prisma.salesDocumentLine.count(), 7);
+      const doc5 = await prisma.salesDocument.findFirst({ where: { docNumber: "2026/5" } });
+      assert.equal(doc5?.net, 30); // total do documento igual ao de antes (soma das linhas)
+      const l = await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/1" } });
+      assert.deepEqual([l?.articleRef, l?.articleName, l?.quantity, l?.unit, l?.unitPrice], ["CV01", "Cola Veda", 4, "UN", 5]);
+      assert.equal((await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/9" } }))?.cancelled, true);
+    });
+    await t("material regular com linhas reais: Cola Veda em atraso e oportunidade criada", async () => {
+      const r = await call(ta, `/comercial/${ca.id}/material-regular`);
+      assert.equal(r.body.available, true);
+      const cola = r.body.items.find((i: any) => i.articleName === "Cola Veda");
+      assert.equal(cola.status, "EM_ATRASO"); // a encomenda anulada de há 20 dias não conta
+      assert.equal(cola.habitualQuantity, 4);
+      assert.equal(r.body.items.find((i: any) => i.articleName === "Parafuso").status, "DADOS_INSUFICIENTES");
+      const ops = (await call(ta, "/comercial/oportunidades")).body.items.filter((o: any) => o.articleName === "Cola Veda" && o.clientId === ca.id && o.articleKey === "ref:CV01");
+      assert.equal(ops.length, 1);
+      await call(ta, `/comercial/${ca.id}/material-regular`); // repetir não duplica
+      assert.equal(await prisma.clientOpportunity.count({ where: { clientId: ca.id, articleKey: "ref:CV01" } }), 1);
+      assert.equal((await call(tb, `/comercial/${ca.id}/material-regular`)).status, 404);
+    });
+    await t("nova compra resolve o alerta anterior", async () => {
+      const x = new Date();
+      const today = `${String(x.getUTCDate()).padStart(2, "0")}-${String(x.getUTCMonth() + 1).padStart(2, "0")}-${x.getUTCFullYear()}`;
+      const html = `<table><tr><td>Data</td><td>Documento</td><td>Cliente</td><td>Cod.</td><td>Artigo</td><td>Quantidade</td><td>Total Líquido</td><td>Estado</td></tr><tr><td>${today}</td><td>Encomenda Cliente 2026/20</td><td>Cliente A</td><td>100</td><td>CV01 - Cola Veda</td><td>4</td><td>20,00</td><td>Satisfeita</td></tr></table>`;
+      await importSalesMap("ENCOMENDAS", parseSalesMapXls(Buffer.from(html)), "t2.xls");
+      const r = await call(ta, `/comercial/${ca.id}/material-regular`);
+      assert.equal(r.body.items.find((i: any) => i.articleKey === "ref:CV01").status, "REGULAR");
+      const open = await prisma.clientOpportunity.count({ where: { clientId: ca.id, articleKey: "ref:CV01", status: { not: "RESOLVIDA" } } });
+      assert.equal(open, 0);
     });
   } finally {
     server.close();

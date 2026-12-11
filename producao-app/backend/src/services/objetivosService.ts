@@ -33,7 +33,24 @@ export interface ParsedDoc {
   total: number;
 }
 
+/** Linha de artigo (só para o material regular; não entra nos totais). */
+export interface ParsedLine {
+  date: string;
+  docType: string;
+  docNumber: string;
+  lineNo: number;
+  clientCode: string | null;
+  articleRef: string | null;
+  articleName: string;
+  quantity: number | null;
+  unit: string | null;
+  unitPrice: number | null;
+  net: number;
+  status: string | null;
+}
+
 export interface ParsedMap {
+  lines?: ParsedLine[];
   title: string;
   documentFilter: string | null;
   from: string | null;
@@ -73,6 +90,21 @@ function money(raw: string): number {
 
 function isCredit(docType: string) {
   return /cr[eé]dito|devolu/i.test(docType);
+}
+
+/** "REF - Designação" → { ref, name }; sem referência explícita fica só a designação. */
+function splitArticle(raw: string): { ref: string | null; name: string } {
+  const t = raw.replace(/\s+/g, " ").trim();
+  const m = t.match(/^\[?([A-Za-z0-9][\w.\-\/]{0,30})\]?\s+-\s+(.+)$/);
+  return m && /\d/.test(m[1]) ? { ref: m[1], name: m[2].trim() } : { ref: null, name: t };
+}
+
+/** Quantidade com sinal: negativa em notas de crédito / devoluções. */
+function signedQty(raw: string | undefined, docType: string): number | null {
+  if (!raw || !raw.trim()) return null;
+  const q = money(raw);
+  if (Number.isNaN(q)) return null;
+  return isCredit(docType) && q > 0 ? -q : q;
 }
 
 export function parseSalesMapText(text: string): ParsedMap {
@@ -158,10 +190,15 @@ const LINE_COLS: { key: string; re: RegExp }[] = [
   { key: "total", re: /^Total$/i },
   { key: "estado", re: /^Estado$/i },
   { key: "artigo", re: /^Artigo$/i },
+  { key: "qtd", re: /^(Qtd\.?|Quant\.?|Quantidade)$/i },
+  { key: "uni", re: /^(Uni\.?|Unid\.?|Unidade)$/i },
+  { key: "preco", re: /^Pre[cç]o/i },
 ];
 
 function parseOrderLinesPages(pages: Item[][]): ParsedMap {
   const byDoc = new Map<string, ParsedDoc>();
+  const lines: ParsedLine[] = [];
+  const lineCount = new Map<string, number>();
   for (const items of pages) {
     // posições das colunas a partir do cabeçalho desta página
     const headerY = items.find((i) => /^Data$/i.test(i.str.trim()))?.y;
@@ -196,6 +233,22 @@ function parseOrderLinesPages(pages: Item[][]): ParsedMap {
       const clientText = cell("cliente").join(" ").replace(/\s+/g, " ").trim();
       const cm = clientText.match(/^\((\w+)\)\s*(.*)$/);
       const key = `${docType}|${num[1]}`;
+      const artigo = cell("artigo").join(" ").trim();
+      if (artigo) {
+        const n = (lineCount.get(key) ?? 0) + 1;
+        lineCount.set(key, n);
+        const a = splitArticle(artigo);
+        const price = colX.preco != null ? money(cell("preco").join("")) : NaN;
+        lines.push({
+          date, docType, docNumber: num[1], lineNo: n, clientCode: cm ? cm[1] : null,
+          articleRef: a.ref, articleName: a.name,
+          quantity: colX.qtd != null ? signedQty(cell("qtd").join(""), docType) : null,
+          unit: colX.uni != null ? cell("uni").join(" ").trim() || null : null,
+          unitPrice: Number.isNaN(price) ? null : price,
+          net,
+          status: colX.estado != null ? cell("estado").join(" ").trim() || null : null,
+        });
+      }
       const cur = byDoc.get(key);
       if (cur) {
         cur.net = round2(cur.net + net);
@@ -233,7 +286,7 @@ function parseOrderLinesPages(pages: Item[][]): ParsedMap {
     flush();
   }
   const docs = [...byDoc.values()].sort((a, b) => a.date.localeCompare(b.date) || a.docNumber.localeCompare(b.docNumber, "pt", { numeric: true }));
-  return { title: "Relatório de encomendas cliente", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null };
+  return { title: "Relatório de encomendas cliente", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null, lines };
 }
 
 // ---------------------------------------------------------------------------
@@ -268,6 +321,14 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
   const colCliente = col(/^Cliente$/i);
   const colCod = col(/^Cod\.?$/i);
   const colTotal = col(/Total\s*L[ií]quido/i);
+  const colArtigo = col(/^Artigo$/i);
+  const colRef = col(/^(Ref\.?|Refer[eê]ncia|C[oó]d\.?\s*Artigo)$/i);
+  const colQtd = col(/^(Qtd\.?|Quant\.?|Quantidade)$/i);
+  const colUni = col(/^(Uni\.?|Unid\.?|Unidade)$/i);
+  const colPreco = col(/^Pre[cç]o\s*L[ií]quido$/i);
+  const colEstado = col(/^Estado$/i);
+  const lines: ParsedLine[] = [];
+  const lineCount = new Map<string, number>();
 
   if (colData < 0 || colDoc < 0 || colTotal < 0) {
     throw new Error("O ficheiro não tem as colunas esperadas (Data, Documento, Total Líquido).");
@@ -305,6 +366,25 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
     const clientName = (colCliente >= 0 ? cells[colCliente] : "") || "—";
     const clientCode = (colCod >= 0 ? cells[colCod] : null) || null;
     const key = `${docType}|${docNumber}`;
+    const artigo = colArtigo >= 0 ? (cells[colArtigo] ?? "").trim() : "";
+    if (artigo) {
+      const n = (lineCount.get(key) ?? 0) + 1;
+      lineCount.set(key, n);
+      const a = splitArticle(artigo);
+      const ref = colRef >= 0 ? (cells[colRef] ?? "").trim() : "";
+      const price = colPreco >= 0 ? money(cells[colPreco] ?? "") : NaN;
+      lines.push({
+        date, docType, docNumber, lineNo: n,
+        clientCode: clientCode && /^\d+$/.test(clientCode) ? clientCode : null,
+        articleRef: ref || a.ref,
+        articleName: a.name,
+        quantity: colQtd >= 0 ? signedQty(cells[colQtd], docType) : null,
+        unit: colUni >= 0 ? (cells[colUni] ?? "").trim() || null : null,
+        unitPrice: Number.isNaN(price) ? null : price,
+        net: total,
+        status: colEstado >= 0 ? (cells[colEstado] ?? "").trim() || null : null,
+      });
+    }
     const existing = byDoc.get(key);
     if (existing) {
       existing.net = round2(existing.net + total);
@@ -327,7 +407,7 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
 
   const docs = [...byDoc.values()].sort((a, b) => a.date.localeCompare(b.date) || a.docNumber.localeCompare(b.docNumber, "pt", { numeric: true }));
   if (!docs.length) throw new Error("Não encontrei encomendas no ficheiro XLS. Verifica se é o relatório de encomendas do Goldylocks.");
-  return { title: "Relatório de encomendas cliente (XLS)", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null };
+  return { title: "Relatório de encomendas cliente (XLS)", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null, lines };
 }
 
 /** Lê qualquer um dos dois mapas do Goldylocks (totais por dia, ou relatório de linhas). */
@@ -393,6 +473,40 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
         importId: imp.id,
       })),
     });
+    // Linhas de artigos (só quando o mapa as traz): substituem as do mesmo
+    // período/documentos, como os documentos. Não mexem nos totais.
+    if (map.lines) {
+      const docKeys = new Set(rows.map((d) => `${d.docType}|${d.docNumber}`));
+      const lines = map.lines.filter((l) => docKeys.has(`${l.docType}|${l.docNumber}`));
+      await tx.salesDocumentLine.deleteMany({
+        where: { kind, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
+      });
+      if (rows.length) {
+        await tx.salesDocumentLine.deleteMany({
+          where: { kind, OR: rows.map((d) => ({ docType: d.docType, docNumber: d.docNumber })) },
+        });
+      }
+      await tx.salesDocumentLine.createMany({
+        data: lines.map((l) => ({
+          kind,
+          docType: l.docType,
+          docNumber: l.docNumber,
+          lineNo: l.lineNo,
+          date: new Date(`${l.date}T00:00:00Z`),
+          clientCode: l.clientCode,
+          articleRef: l.articleRef,
+          articleName: l.articleName,
+          quantity: l.quantity,
+          unit: l.unit,
+          unitPrice: l.unitPrice,
+          net: l.net,
+          status: l.status,
+          cancelled: /anulad/i.test(l.status ?? "") || /anulad/i.test(l.docType),
+          importId: imp.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
     return { importId: imp.id, from, to, count: rows.length, totalNet, reportedTotalNet: map.reportedTotalNet };
   });
 }

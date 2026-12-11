@@ -5,6 +5,7 @@ import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/permissions";
 import { asyncHandler } from "../utils/asyncHandler";
+import { serviceOrderScope } from "../services/clientAccess";
 import { canUseFeature, requireFeature } from "../config/featureReleases";
 import { comparePriority, computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
 import { getCurrentProductionMinutes, getStageResidenceMinutes, startProduction } from "../services/timeTrackingService";
@@ -42,6 +43,20 @@ import { getServiceOrderHistory, logHistoryEvent } from "../services/historyServ
 
 export const serviceOrdersRouter = Router();
 serviceOrdersRouter.use(requireAuth);
+
+// Comerciais só abrem OS dos seus clientes, mesmo pelo URL direto
+// (2026-12-11). Aplica-se a todas as rotas /:id. Administradores e
+// utilizadores da produção mantêm o acesso atual.
+serviceOrdersRouter.param("id", (req, res, next, id) => {
+  serviceOrderScope(req.user)
+    .then(async (scope) => {
+      if (!scope) return next();
+      const ok = await prisma.serviceOrder.count({ where: { AND: [{ id: String(id) }, scope] } });
+      if (!ok) return res.status(404).json({ error: "Ordem de serviço não encontrada." });
+      next();
+    })
+    .catch(next);
+});
 
 const LIST_INCLUDE = {
   client: true,
@@ -172,6 +187,9 @@ serviceOrdersRouter.get(
     const { status, stageId, supplierId, clientId, priority, search, category } = req.query;
 
     const where: any = {};
+    // Comerciais só veem OS dos seus clientes (2026-12-11).
+    const osScope = await serviceOrderScope(req.user);
+    if (osScope) where.AND = [osScope];
     if (status) {
       const statusVal = String(status);
       if (statusVal.includes(",")) {

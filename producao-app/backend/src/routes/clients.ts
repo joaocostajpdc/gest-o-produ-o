@@ -5,6 +5,8 @@ import { requireFeature } from "../config/featureReleases";
 import { asyncHandler } from "../utils/asyncHandler";
 import type { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../middleware/auth";
+import { computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
+import { ASSIGN_KEY, clientScope, normName, scopedClient } from "../services/clientAccess";
 import {
   analyzePurchasePatterns,
   isAlert,
@@ -39,53 +41,22 @@ clientsRouter.get(
 clientsRouter.use("/comercial", requireFeature("clientes"));
 
 // ---------------------------------------------------------------------------
-// Segurança (2026-12-11): cada comercial só acede aos clientes que lhe estão
+// Segurança (2026-12-11): cada utilizador só acede aos clientes que lhe estão
 // atribuídos. A atribuição existente é client.comercial (nome do comercial,
-// sincronizado do Goldylocks). Regras:
-//  - ADMINISTRADOR vê todos (permissões administrativas preservadas);
-//  - os restantes veem os clientes cujo "comercial" coincide com o seu nome
-//    (sem distinguir maiúsculas/acentos), ou com os nomes que o administrador
-//    lhes atribuir em app_settings "clientes.comerciais" ({ userId: [nomes] };
-//    "*" dá acesso a todos).
-// Aplica-se a todas as rotas /comercial: lista, filtros, analytics, ficha,
-// atividade, gráfico, notas, material regular e oportunidades. Um cliente
-// fora do âmbito responde 404, mesmo alterando o id no URL.
+// sincronizado do Goldylocks). Regras (confirmadas pelo João):
+//  - só o ADMINISTRADOR vê todos os clientes; SUPERVISOR e restantes perfis
+//    veem apenas os atribuídos;
+//  - atribuição explícita pelo administrador em app_settings
+//    "clientes.comerciais" ({ userId: [nomes de comercial] }); um nome só
+//    pode estar atribuído a um utilizador; "*" não é aceite;
+//  - sem atribuição explícita, usa-se o nome do utilizador, mas só se a
+//    correspondência for inequívoca: nenhum outro utilizador ativo com o
+//    mesmo nome (sem maiúsculas/acentos) e esse nome não atribuído
+//    explicitamente a outra pessoa. Caso contrário, não há acesso.
+// Aplica-se a todas as rotas /comercial. Um cliente fora do âmbito responde
+// 404, mesmo alterando o id no URL.
 // ---------------------------------------------------------------------------
-const ASSIGN_KEY = "clientes.comerciais";
-
-export const normName = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-
-async function assignedNames(user: AuthenticatedUser): Promise<string[] | "ALL"> {
-  if (user.role === "ADMINISTRADOR") return "ALL";
-  const row = await prisma.appSetting.findUnique({ where: { key: ASSIGN_KEY } });
-  const map = (row?.value ?? {}) as Record<string, unknown>;
-  const custom = map[user.id];
-  const names = Array.isArray(custom) ? custom.filter((x): x is string => typeof x === "string") : [user.name];
-  if (names.includes("*")) return "ALL";
-  return names.map(normName).filter(Boolean);
-}
-
-/** Filtro Prisma com os clientes do utilizador ({} = todos). */
-export async function clientScope(user: AuthenticatedUser | undefined): Promise<Prisma.ClientWhereInput> {
-  if (!user) return { id: "__none__" };
-  const names = await assignedNames(user);
-  if (names === "ALL") return {};
-  const rows = await prisma.client.findMany({
-    where: { comercial: { not: null } },
-    select: { comercial: true },
-    distinct: ["comercial"],
-  });
-  const raw = rows.map((r) => r.comercial as string).filter((c) => names.includes(normName(c)));
-  return { comercial: { in: raw } };
-}
-
-/** Cliente pelo id, apenas se pertencer ao âmbito do utilizador. */
-async function scopedClient(user: AuthenticatedUser | undefined, id: string) {
-  const scope = await clientScope(user);
-  return prisma.client.findFirst({ where: { AND: [{ id }, scope] } });
-}
-
+// Implementação em services/clientAccess.ts (partilhada com as OS).
 const NOT_FOUND = { error: "Cliente não encontrado." };
 
 // Atribuições comercial/utilizador — só administrador.
@@ -107,9 +78,18 @@ clientsRouter.put(
     if (req.user?.role !== "ADMINISTRADOR") return res.status(403).json({ error: "Apenas administradores." });
     const body = (req.body?.map ?? {}) as Record<string, unknown>;
     const map: Record<string, string[]> = {};
+    const owner = new Map<string, string>();
+    const validIds = new Set((await prisma.user.findMany({ select: { id: true } })).map((u) => u.id));
     for (const [uid, v] of Object.entries(body)) {
       if (!Array.isArray(v)) continue;
+      if (!validIds.has(uid)) return res.status(400).json({ error: `Utilizador desconhecido: ${uid}` });
       const names = v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean);
+      if (names.some((n) => n.includes("*"))) return res.status(400).json({ error: "O acesso total (*) não é permitido: só administradores veem todos os clientes." });
+      for (const n of names) {
+        const k = normName(n);
+        if (owner.has(k) && owner.get(k) !== uid) return res.status(400).json({ error: `O comercial "${n}" está atribuído a mais de um utilizador.` });
+        owner.set(k, uid);
+      }
       if (names.length) map[uid] = names;
     }
     await prisma.appSetting.upsert({
@@ -340,13 +320,15 @@ clientsRouter.get(
   asyncHandler(async (req, res) => {
     const scope = await clientScope(req.user);
     const clients = await prisma.client.findMany({ where: scope, select: { id: true, externalId: true } });
-    const limitations = new Set<string>();
+    let withData = 0;
+    let lastReason = "";
     for (const c of clients) {
       const src = await loadClientPurchaseLines(c);
       if (!src.available) {
-        limitations.add(src.reason);
-        break; // a limitação é a mesma para todos os clientes
+        lastReason = src.reason;
+        continue;
       }
+      withData++;
       await syncOpportunities(c.id, analyzePurchasePatterns(src.lines, { pendingByArticle: src.pendingByArticle }));
     }
     const now = new Date();
@@ -360,8 +342,8 @@ clientsRouter.get(
       orderBy: { expectedAt: "asc" },
     });
     res.json({
-      available: limitations.size === 0,
-      limitations: [...limitations],
+      available: withData > 0,
+      limitations: clients.length && !withData ? [lastReason] : [],
       items: rows.map((o) => ({
         ...o,
         daysLate: Math.max(0, Math.floor((now.getTime() - o.expectedAt.getTime()) / 86_400_000)),
@@ -442,10 +424,9 @@ clientsRouter.get(
     const client = await scopedClient(req.user, req.params.id);
     if (!client) return res.status(404).json(NOT_FOUND);
 
-    const [pendingOrders, faturas, encomendas] = await Promise.all([
+    const [pendingOS, faturas, encomendas, pendingLines] = await Promise.all([
       prisma.serviceOrder.findMany({
         where: { clientId: client.id, status: { in: [...PENDING_OS] } },
-        orderBy: { createdAt: "desc" },
         select: {
           id: true, externalId: true, status: true, createdAt: true, deadlineAt: true, specifications: true,
           product: { select: { name: true } },
@@ -463,7 +444,44 @@ clientsRouter.get(
         take: 50,
         select: { id: true, docType: true, docNumber: true, date: true, net: true, total: true },
       }),
+      // Encomendas pendentes: linhas de encomendas importadas com estado pendente.
+      prisma.salesDocumentLine.findMany({
+        where: { kind: "ENCOMENDAS", clientCode: client.externalId, cancelled: false },
+        orderBy: [{ date: "desc" }, { lineNo: "asc" }],
+        take: 2000,
+      }),
     ]);
+
+    // O.S. pendentes: atrasadas primeiro, depois por prazo (sem prazo no fim).
+    const now = new Date();
+    const osPendentes = pendingOS
+      .map((o) => {
+        const priority = computePriority(o.deadlineAt, o.status, now);
+        return {
+          ...o,
+          overdue: !!o.deadlineAt && o.deadlineAt < now,
+          priority,
+          priorityLabel: priority ? PRIORITY_LABELS[priority] : null,
+          priorityColor: priority ? PRIORITY_COLORS[priority] : null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.overdue) - Number(a.overdue) ||
+          (a.deadlineAt?.getTime() ?? Infinity) - (b.deadlineAt?.getTime() ?? Infinity) ||
+          a.createdAt.getTime() - b.createdAt.getTime()
+      );
+
+    const PENDING_LINE = /pendente|em aberto|por (satisfazer|entregar|faturar)/i;
+    const byDoc = new Map<string, { docType: string; docNumber: string; date: Date; net: number; status: string | null; artigos: { name: string; quantity: number | null; unit: string | null }[] }>();
+    for (const l of pendingLines) {
+      if (!PENDING_LINE.test(l.status ?? "")) continue;
+      const k = `${l.docType}|${l.docNumber}`;
+      let d = byDoc.get(k);
+      if (!d) byDoc.set(k, (d = { docType: l.docType, docNumber: l.docNumber, date: l.date, net: 0, status: l.status, artigos: [] }));
+      d.net = Math.round((d.net + l.net) * 100) / 100;
+      d.artigos.push({ name: l.articleName, quantity: l.quantity, unit: l.unit });
+    }
 
     // Orçamentos: pelo NIF, só quando identifica um único cliente.
     let orcamentos: { id: string; num: string | null; date: string | null; estado: string | null; base: number | null; total: number | null }[] = [];
@@ -492,9 +510,12 @@ clientsRouter.get(
 
     res.json({
       clientId: client.id,
-      encomendasPendentes: pendingOrders,
-      // C.S.: não foi identificada uma entidade local correspondente.
-      csPendentes: { available: false, items: [], nota: "Sem entidade local identificada para C.S. (a confirmar)." },
+      osPendentes,
+      encomendasPendentes: {
+        available: pendingLines.length > 0,
+        items: [...byDoc.values()],
+        nota: pendingLines.length ? null : "Sem linhas de encomendas importadas para este cliente (importar o relatório de encomendas em Objetivos).",
+      },
       faturas,
       encomendasHistoricas: encomendas,
       orcamentos,

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import { Client } from "../types";
+import { Client, ServiceOrderStatus } from "../types";
+import { Link } from "react-router-dom";
+import { PriorityBadge, StatusBadge } from "../components/Badges";
 import { useFeature } from "../contexts/FeaturesContext";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -516,8 +518,14 @@ function AnalyticsView({ analytics, periodo, onPeriodo }: {
 
 type DocRow = { id: string; docType: string; docNumber: string; date: string; net: number; total: number };
 type Atividade = {
-  encomendasPendentes: { id: string; externalId: string; status: string; createdAt: string; deadlineAt: string | null; product: { name: string } | null }[];
-  csPendentes: { available: boolean; items: unknown[]; nota: string };
+  osPendentes: {
+    id: string; externalId: string; status: ServiceOrderStatus; createdAt: string; deadlineAt: string | null; overdue: boolean;
+    product: { name: string } | null; priority: string | null; priorityLabel: string | null; priorityColor: string | null;
+  }[];
+  encomendasPendentes: {
+    available: boolean; nota: string | null;
+    items: { docType: string; docNumber: string; date: string; net: number; status: string | null; artigos: { name: string; quantity: number | null; unit: string | null }[] }[];
+  };
   faturas: DocRow[];
   encomendasHistoricas: DocRow[];
   orcamentos: { id: string; num: string | null; date: string | null; estado: string | null; base: number | null; total: number | null }[];
@@ -537,7 +545,6 @@ type Material = {
 
 const eur = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 const dt = (s: string | null | undefined) => (s ? new Date(s).toLocaleDateString("pt-PT") : "—");
-const OS_LABEL: Record<string, string> = { NAO_INICIADA: "Não iniciada", EM_PRODUCAO: "Em produção", SUSPENSA: "Suspensa" };
 const MAT_COLOR: Record<string, string> = {
   ATRASO_SIGNIFICATIVO: "#fecaca",
   EM_ATRASO: "#fee2e2",
@@ -615,26 +622,44 @@ function ClientActivityPanel({ client }: { client: Client }) {
   if (!data) return <div className="card"><Empty>A carregar documentos…</Empty></div>;
   return (
     <>
-      <Section title="Encomendas pendentes" count={data.encomendasPendentes.length}>
-        {data.encomendasPendentes.length === 0 ? <Empty>Sem encomendas pendentes em produção.</Empty> : (
+      <Section title="Encomendas pendentes" count={data.encomendasPendentes.available ? data.encomendasPendentes.items.length : undefined}>
+        {!data.encomendasPendentes.available ? <Empty>{data.encomendasPendentes.nota}</Empty> : data.encomendasPendentes.items.length === 0 ? <Empty>Sem encomendas pendentes.</Empty> : (
           <table className="table" style={{ fontSize: 13 }}>
-            <thead><tr><th>OS</th><th>Produto</th><th>Entrada</th><th>Prazo</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Encomenda</th><th>Data</th><th>Artigos</th><th style={{ textAlign: "right" }}>Líquido</th><th>Estado</th></tr></thead>
             <tbody>
-              {data.encomendasPendentes.map((o) => (
-                <tr key={o.id}>
-                  <td><a href={`/service-orders/${o.id}`}>{o.externalId}</a></td>
-                  <td>{o.product?.name ?? "—"}</td>
-                  <td>{dt(o.createdAt)}</td>
-                  <td>{dt(o.deadlineAt)}</td>
-                  <td><Badge color={o.status === "SUSPENSA" ? "#fee2e2" : undefined}>{OS_LABEL[o.status] ?? o.status}</Badge></td>
+              {data.encomendasPendentes.items.map((e) => (
+                <tr key={`${e.docType}|${e.docNumber}`}>
+                  <td>{e.docType} {e.docNumber}</td>
+                  <td>{dt(e.date)}</td>
+                  <td style={{ fontSize: 12 }}>{e.artigos.map((a) => `${a.name}${a.quantity != null ? ` × ${a.quantity}${a.unit ? ` ${a.unit}` : ""}` : ""}`).join("; ")}</td>
+                  <td style={{ textAlign: "right" }}>{eur(e.net)}</td>
+                  <td>{e.status ?? "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </Section>
-      <Section title="C.S. pendentes" defaultOpen={false}>
-        <Empty>{data.csPendentes.nota}</Empty>
+      <Section title="O.S. pendentes" count={data.osPendentes.length}>
+        {data.osPendentes.length === 0 ? <Empty>Sem ordens de serviço pendentes.</Empty> : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="table" style={{ fontSize: 13 }}>
+              <thead><tr><th>O.S.</th><th>Produto</th><th>Criada</th><th>Prazo</th><th>Estado</th><th>Prioridade</th></tr></thead>
+              <tbody>
+                {data.osPendentes.map((o) => (
+                  <tr key={o.id}>
+                    <td><Link to={`/service-orders/${o.id}`}>{o.externalId}</Link></td>
+                    <td>{o.product?.name ?? "—"}</td>
+                    <td>{dt(o.createdAt)}</td>
+                    <td style={{ color: o.overdue ? "#DC2626" : undefined, fontWeight: o.overdue ? 600 : undefined }}>{dt(o.deadlineAt)}</td>
+                    <td><StatusBadge status={o.status} /></td>
+                    <td><PriorityBadge priority={o.priority as never} label={o.priorityLabel} color={o.priorityColor} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Section>
       <Section title="Faturas" count={data.faturas.length}>
         <DocTable rows={data.faturas} empty="Sem faturas importadas para este cliente." />

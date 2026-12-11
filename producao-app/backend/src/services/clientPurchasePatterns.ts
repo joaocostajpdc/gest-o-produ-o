@@ -196,14 +196,39 @@ export type LinesSource =
   | { available: false; reason: string };
 
 export const NO_LINES_REASON =
-  "Sem linhas de artigos disponíveis: a base de dados local só guarda totais por documento " +
-  "(mapas do Goldylocks importados em Objetivos) e a integração Goldylocks local não expõe linhas de documentos. " +
-  "Não é possível calcular o material regular sem inventar dados.";
+  "Ainda não há linhas de artigos importadas para este cliente. As linhas são guardadas ao importar, em Objetivos, " +
+  "o relatório de encomendas do Goldylocks (XLS ou PDF de linhas) com as colunas Artigo e Quantidade.";
 
-/** Linhas reais de artigos do cliente (últimos 12 meses). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function loadClientPurchaseLines(_client: { id: string; externalId: string }): Promise<LinesSource> {
-  return { available: false, reason: NO_LINES_REASON };
+const PENDING_STATUS = /pendente|em aberto|por (satisfazer|entregar|faturar)/i;
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Linhas reais de artigos do cliente (últimos 12 meses), a partir de
+ * sales_document_lines. Usa as encomendas quando existem; caso contrário as
+ * linhas de faturação — nunca as duas, para não contar a mesma compra 2×.
+ * Linhas de encomendas com estado pendente contam também como encomenda
+ * pendente do artigo.
+ */
+export async function loadClientPurchaseLines(client: { id: string; externalId: string }, today = new Date()): Promise<LinesSource> {
+  const from = new Date(today);
+  from.setUTCMonth(from.getUTCMonth() - PATTERN_CONFIG.windowMonths);
+  const rows = await prisma.salesDocumentLine.findMany({
+    where: { clientCode: client.externalId, date: { gte: from, lte: today }, quantity: { not: null } },
+    orderBy: { date: "asc" },
+  });
+  if (!rows.length) return { available: false, reason: NO_LINES_REASON };
+  const kind = rows.some((r) => r.kind === "ENCOMENDAS") ? "ENCOMENDAS" : "FATURACAO";
+  const lines: PurchaseLine[] = [];
+  const pendingByArticle: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.kind !== kind) continue;
+    const articleKey = r.articleRef ? `ref:${r.articleRef}` : `nome:${norm(r.articleName)}`;
+    lines.push({ articleKey, articleName: r.articleName, date: r.date, quantity: r.quantity as number, cancelled: r.cancelled });
+    if (kind === "ENCOMENDAS" && !r.cancelled && PENDING_STATUS.test(r.status ?? "") && (r.quantity ?? 0) > 0) {
+      pendingByArticle[articleKey] = (pendingByArticle[articleKey] ?? 0) + (r.quantity as number);
+    }
+  }
+  return { available: true, lines, pendingByArticle };
 }
 
 /**

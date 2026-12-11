@@ -128,6 +128,7 @@ export function HomePage() {
   const relatorios = useFeature("relatorios");
   const abas = useFeature("abas");
   const documentos = useFeature("documentos");
+  const clientesFt = useFeature("clientes");
   const chat = useFeature("chat");
   const [chatUnread, setChatUnread] = useState(0);
   useEffect(() => {
@@ -149,9 +150,9 @@ export function HomePage() {
         { to: "/ordens-servico", title: "Ordens de Serviço", sub: "Lançar OS, prioridades e prazos", icon: icons.os },
         ...(planeamento.available ? [{ to: "/planeamento", title: "Planeamento Semanal", sub: "OS, equipas, entregas e lacagens por dia", icon: icons.planeamento }] : []),
         { to: "/scan", title: "Ler Código", sub: "Entradas e saídas por código", icon: icons.scan },
-        ...(cutPlans.available ? [{ to: "/otimizacao-corte", title: "Planos de Corte", sub: "Mosquiteiras, chapas e perfis", icon: icons.cut }] : []),
+        ...(cutPlans.available ? [{ to: "/otimizacao-corte", title: "Otimização de Corte", sub: "Mosquiteiras, chapas e perfis", icon: icons.cut }] : []),
         { to: "/material-lacagem", title: "Material em Lacagem", sub: "O que está fora a lacar", icon: icons.lacagem },
-        { to: "/reports", title: "Listagens", sub: "Listas para imprimir", icon: icons.listagens },
+        { to: "/reports", title: "Listagens Imprimíveis", sub: "Listas para imprimir", icon: icons.listagens },
       ],
     },
     {
@@ -169,19 +170,6 @@ export function HomePage() {
       ],
     },
   ];
-  // Objetivos (2026-10-30): os números da empresa à vista de todos.
-  if (objetivos.available) {
-    const target = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></svg>;
-    areas.unshift({
-      key: "objetivos",
-      title: "Objetivos",
-      desc: "Faturação e negócio fechado",
-      icon: target,
-      color: "#16309e",
-      soft: "#eef1ff",
-      tiles: [{ to: "/objetivos", title: "Objetivos", sub: "Os nossos números do mês, trimestre e ano", icon: target }],
-    });
-  }
   if (horas.available || kmViaturas.available) {
     areas.push({
       key: "equipa",
@@ -196,90 +184,48 @@ export function HomePage() {
       ],
     });
   }
-  if (orcamentos.available) {
+  // Comercial (reorganização 2026-12-11): Clientes e Orçamentos juntos,
+  // com o mesmo nome que no menu lateral.
+  if (orcamentos.available || clientesFt.available) {
     areas.push({
-      key: "orcamentacao",
-      title: "Orçamentação",
-      desc: "Orçamentos a clientes",
+      key: "comercial",
+      title: "Comercial",
+      desc: "Clientes e orçamentos",
       icon: areaIcons.orcamentacao,
       color: "#047857",
       soft: "#e3f5ee",
       tiles: [
-        {
-          to: "/orcamentos",
-          title: "Orçamentos",
-          sub: "Painéis e chapas quinadas",
-          icon: icons.orcamentos,
-        },
+        ...(clientesFt.available ? [{ to: "/clientes", title: "Clientes", sub: "Ficha, notas e oportunidades", icon: areaIcons.equipa }] : []),
+        ...(orcamentos.available ? [{ to: "/orcamentos", title: "Orçamentos", sub: "Painéis e chapas quinadas", icon: icons.orcamentos }] : []),
       ],
     });
   }
 
-  // Gestão (2026-10-26): relatório de produção e tudo o que se passa.
-  if (relatorios.available) {
+  // Gestão (reorganização 2026-12-11): Objetivos, relatórios, cheques e
+  // documentos numa só área, como no menu lateral.
+  const restrito = <span className="home-lock" title="Acesso restrito">{icons.lock} Restrito</span>;
+  const folder = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+  const target = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></svg>;
+  const gestaoTiles: Tile[] = [
+    ...(objetivos.available ? [{ to: "/objetivos", title: "Objetivos", sub: "Os nossos números do mês, trimestre e ano", icon: target }] : []),
+    ...(relatorios.available ? [{ to: "/relatorios", title: "Relatório de Produção", sub: "Números, etapas, paragens, pessoas e atividade", icon: areaIcons.gestao, badge: restrito }] : []),
+    ...(canManageUsers(user?.role) ? [{ to: "/admin", title: "Dashboard de Gestão", sub: "Indicadores da empresa", icon: areaIcons.gestao, badge: restrito }] : []),
+    ...(financeiro.available ? [{ to: "/financeiro", title: "Cheques passados", sub: "O que vai sair do banco e quando", icon: areaIcons.financeiro, badge: restrito }] : []),
+    ...(documentos.available ? [{ to: "/documentos", title: "Catálogos e Tabelas", sub: "Comercial, Produção, Compras e Administrativo", icon: folder }] : []),
+  ];
+  if (gestaoTiles.length) {
     areas.push({
       key: "gestao",
       title: "Gestão",
-      desc: "Relatório da produção e de tudo o que se passa",
+      desc: "Objetivos, relatórios, financeiro e documentos",
       icon: areaIcons.gestao,
       color: "#b42318",
       soft: "#fdecea",
-      tiles: [
-        {
-          to: "/relatorios",
-          title: "Relatório de Produção",
-          sub: "Números, etapas, paragens, pessoas e atividade",
-          icon: areaIcons.gestao,
-          badge: <span className="home-lock" title="Acesso restrito">{icons.lock} Restrito</span>,
-        },
-      ],
-    });
-  }
-
-  if (financeiro.available) {
-    areas.push({
-      key: "financeiro",
-      title: "Financeiro",
-      desc: "Acesso restrito",
-      icon: areaIcons.financeiro,
-      color: "#0f766e",
-      soft: "#e0f2f1",
-      tiles: [
-        {
-          to: "/financeiro",
-          title: "Cheques passados",
-          sub: "O que vai sair do banco e quando",
-          icon: areaIcons.financeiro,
-          badge: <span className="home-lock" title="Acesso restrito">{icons.lock} Restrito</span>,
-        },
-      ],
-    });
-  }
-
-  if (documentos.available) {
-    areas.push({
-      key: "documentos",
-      title: "Documentos",
-      desc: "Catálogos, tabelas de preço por departamento",
-      icon: (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-        </svg>
-      ),
-      color: "#0369a1",
-      soft: "#e0f2fe",
-      tiles: [
-        {
-          to: "/documentos",
-          title: "Catálogos e Tabelas",
-          sub: "Comercial, Produção, Compras e Administrativo",
-          icon: (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-            </svg>
-          ),
-        },
-      ],
+      tiles: gestaoTiles,
     });
   }
 
@@ -334,7 +280,7 @@ export function HomePage() {
     if (config.length > 0) {
       allAreas.push({
         key: "config",
-        title: "Configuração",
+        title: "Definições",
         desc: "Produtos, etapas, utilizadores e avisos",
         icon: areaIcons.config,
         color: "#475467",

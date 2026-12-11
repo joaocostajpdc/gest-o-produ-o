@@ -285,13 +285,11 @@ async function apiTests() {
         Buffer.from(`<table><tr><td>Data</td><td>Utilizador</td><td>Documento</td><td>Cliente</td><td>Cod.</td><td>Artigo</td><td>Preço Líquido</td><td>Quantidade</td><td>Uni</td><td>Desconto</td><td>Total Líquido</td><td>Estado</td></tr>${rows
           .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
           .join("")}</table>`);
-      const d = (n: number) => {
-        const x = new Date(Date.now() - n * 86_400_000);
-        return `${String(x.getUTCDate()).padStart(2, "0")}-${String(x.getUTCMonth() + 1).padStart(2, "0")}-${x.getUTCFullYear()}`;
-      };
-      const rows = [160, 130, 100, 70, 40].map((n, i) => [d(n), "u", `Encomenda Cliente 2026/${i + 1}`, "Cliente A", "100", "CV01 - Cola Veda", "5,00", "4", "UN", "0", "20,00", "Satisfeita"]);
-      rows.push([d(40), "u", "Encomenda Cliente 2026/5", "Cliente A", "100", "PAR9 - Parafuso", "1,00", "10", "UN", "0", "10,00", "Satisfeita"]);
-      rows.push([d(20), "u", "Encomenda Cliente 2026/9", "Cliente A", "100", "CV01 - Cola Veda", "5,00", "4", "UN", "0", "20,00", "Anulada"]);
+      // formato real do Goldylocks: data aaaa-mm-dd, cliente "(código) nome", Cod. = código do artigo, Estado N/A
+      const d = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+      const rows = [160, 130, 100, 70, 40].map((n, i) => [d(n), "u", `Encomenda Cliente 2026/${i + 1}`, "(100) Cliente A", "CV01", "Cola Veda", "5,00", "4", "uni", "0.00 %", "20,00", "N"]);
+      rows.push([d(40), "u", "Encomenda Cliente 2026/5", "(100) Cliente A", "PAR9", "Parafuso", "1,00", "10", "uni", "0.00 %", "10,00", "N"]);
+      rows.push([d(20), "u", "Encomenda Cliente 2026/9", "(100) Cliente A", "CV01", "Cola Veda", "5,00", "4", "uni", "0.00 %", "20,00", "A"]);
       const map = parseSalesMapXls(xls(rows));
       assert.equal(map.lines?.length, 7);
       await importSalesMap("ENCOMENDAS", map, "t.xls");
@@ -300,7 +298,8 @@ async function apiTests() {
       const doc5 = await prisma.salesDocument.findFirst({ where: { docNumber: "2026/5" } });
       assert.equal(doc5?.net, 30); // total do documento igual ao de antes (soma das linhas)
       const l = await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/1" } });
-      assert.deepEqual([l?.articleRef, l?.articleName, l?.quantity, l?.unit, l?.unitPrice], ["CV01", "Cola Veda", 4, "UN", 5]);
+      assert.deepEqual([l?.articleRef, l?.articleName, l?.quantity, l?.unit, l?.unitPrice, l?.clientCode], ["CV01", "Cola Veda", 4, "uni", 5, "100"]);
+      assert.equal((await prisma.salesDocument.findFirst({ where: { docNumber: "2026/1" } }))?.clientCode, "100");
       assert.equal((await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/9" } }))?.cancelled, true);
     });
     await t("material regular com linhas reais: Cola Veda em atraso e oportunidade criada", async () => {
@@ -317,9 +316,8 @@ async function apiTests() {
       assert.equal((await call(tb, `/comercial/${ca.id}/material-regular`)).status, 404);
     });
     await t("nova compra resolve o alerta anterior", async () => {
-      const x = new Date();
-      const today = `${String(x.getUTCDate()).padStart(2, "0")}-${String(x.getUTCMonth() + 1).padStart(2, "0")}-${x.getUTCFullYear()}`;
-      const html = `<table><tr><td>Data</td><td>Documento</td><td>Cliente</td><td>Cod.</td><td>Artigo</td><td>Quantidade</td><td>Total Líquido</td><td>Estado</td></tr><tr><td>${today}</td><td>Encomenda Cliente 2026/20</td><td>Cliente A</td><td>100</td><td>CV01 - Cola Veda</td><td>4</td><td>20,00</td><td>Satisfeita</td></tr></table>`;
+      const today = new Date().toISOString().slice(0, 10);
+      const html = `<table><tr><td>Data</td><td>Documento</td><td>Cliente</td><td>Cod.</td><td>Artigo</td><td>Quantidade</td><td>Total Líquido</td><td>Estado</td></tr><tr><td>${today}</td><td>Encomenda Cliente 2026/20</td><td>(100) Cliente A</td><td>CV01</td><td>Cola Veda</td><td>4</td><td>20,00</td><td>N</td></tr></table>`;
       await importSalesMap("ENCOMENDAS", parseSalesMapXls(Buffer.from(html)), "t2.xls");
       const r = await call(ta, `/comercial/${ca.id}/material-regular`);
       assert.equal(r.body.items.find((i: any) => i.articleKey === "ref:CV01").status, "REGULAR");

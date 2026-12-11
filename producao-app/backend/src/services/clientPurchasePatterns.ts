@@ -218,11 +218,25 @@ export async function loadClientPurchaseLines(client: { id: string; externalId: 
   });
   if (!rows.length) return { available: false, reason: NO_LINES_REASON };
   const kind = rows.some((r) => r.kind === "ENCOMENDAS") ? "ENCOMENDAS" : "FATURACAO";
+  // Referências genéricas (ex.: "DC" usado para vários artigos) não servem de
+  // chave: quando uma referência aparece com designações diferentes, a chave
+  // passa a ser referência + designação.
+  const namesByRef = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.kind !== kind || !r.articleRef) continue;
+    const set = namesByRef.get(r.articleRef) ?? new Set<string>();
+    set.add(norm(r.articleName));
+    namesByRef.set(r.articleRef, set);
+  }
   const lines: PurchaseLine[] = [];
   const pendingByArticle: Record<string, number> = {};
   for (const r of rows) {
     if (r.kind !== kind) continue;
-    const articleKey = r.articleRef ? `ref:${r.articleRef}` : `nome:${norm(r.articleName)}`;
+    const articleKey = !r.articleRef
+      ? `nome:${norm(r.articleName)}`
+      : (namesByRef.get(r.articleRef)?.size ?? 0) > 1
+        ? `ref:${r.articleRef}|${norm(r.articleName)}`
+        : `ref:${r.articleRef}`;
     lines.push({ articleKey, articleName: r.articleName, date: r.date, quantity: r.quantity as number, cancelled: r.cancelled });
     if (kind === "ENCOMENDAS" && !r.cancelled && PENDING_STATUS.test(r.status ?? "") && (r.quantity ?? 0) > 0) {
       pendingByArticle[articleKey] = (pendingByArticle[articleKey] ?? 0) + (r.quantity as number);

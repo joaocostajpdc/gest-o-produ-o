@@ -343,9 +343,11 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
     const rawTotal = cells[colTotal] ?? "";
 
     // Linha de dados válida: data no formato dd-mm-yyyy ou dd/mm/yyyy
+    // dd-mm-aaaa / dd/mm/aaaa ou aaaa-mm-dd (formato do relatório atual do Goldylocks, 2026-12-11)
     const dateMatch = rawDate.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
-    if (!dateMatch) continue;
-    const date = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    const isoMatch = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!dateMatch && !isoMatch) continue;
+    const date = dateMatch ? `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}` : rawDate;
 
     // Documento: "Encomenda Cliente 2026/1" → docType="Encomenda Cliente", docNumber="2026/1"
     const docMatch = rawDoc.match(/^(.+?)\s+(\d{4}\/\d+)\s*$/);
@@ -363,15 +365,20 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
     }
     total = round2(total);
 
-    const clientName = (colCliente >= 0 ? cells[colCliente] : "") || "—";
-    const clientCode = (colCod >= 0 ? cells[colCod] : null) || null;
+    // Cliente "(18) Nome": código entre parênteses (como no PDF de linhas).
+    // Quando "Cod." vem imediatamente antes de "Artigo", é o código do artigo.
+    const rawClient = (colCliente >= 0 ? cells[colCliente] : "") || "";
+    const cm = rawClient.match(/^\((\w+)\)\s*(.*)$/);
+    const codIsArticle = colCod >= 0 && colArtigo === colCod + 1;
+    const clientName = (cm ? cm[2].trim() : rawClient) || "—";
+    const clientCode = cm ? cm[1] : (!codIsArticle && colCod >= 0 ? cells[colCod] : null) || null;
     const key = `${docType}|${docNumber}`;
     const artigo = colArtigo >= 0 ? (cells[colArtigo] ?? "").trim() : "";
     if (artigo) {
       const n = (lineCount.get(key) ?? 0) + 1;
       lineCount.set(key, n);
       const a = splitArticle(artigo);
-      const ref = colRef >= 0 ? (cells[colRef] ?? "").trim() : "";
+      const ref = colRef >= 0 ? (cells[colRef] ?? "").trim() : codIsArticle ? (cells[colCod] ?? "").trim() : "";
       const price = colPreco >= 0 ? money(cells[colPreco] ?? "") : NaN;
       lines.push({
         date, docType, docNumber, lineNo: n,
@@ -501,7 +508,8 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
           unitPrice: l.unitPrice,
           net: l.net,
           status: l.status,
-          cancelled: /anulad/i.test(l.status ?? "") || /anulad/i.test(l.docType),
+          // Goldylocks: estado "A" = anulada (confirmado nos dados reais: só documentos inteiros, ao longo do ano)
+          cancelled: /anulad/i.test(l.status ?? "") || (l.status ?? "").trim().toUpperCase() === "A" || /anulad/i.test(l.docType),
           importId: imp.id,
         })),
         skipDuplicates: true,

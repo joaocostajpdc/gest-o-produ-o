@@ -46,6 +46,17 @@ const STATUS_OPTIONS = [
   { value: "CANCELADA", label: "Cancelada" },
 ];
 
+// Etiqueta de prioridade curta na listagem (2026-12-11), igual à do filtro;
+// a frase completa fica ao passar o rato.
+function shortPriority(priority: string | null, label: string | null): string | null {
+  return PRIORITY_OPTIONS.find((p) => p.value === priority)?.label ?? label;
+}
+
+// Data e hora sem segundos: 11/12/2026, 14:42.
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 export function ServiceOrdersListPage() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<ServiceOrderListItem[]>([]);
@@ -366,9 +377,12 @@ export function ServiceOrdersListPage() {
       )}
       <div className="os-split-main">
       <div className="page-header">
-        <h2>Ordens de Serviço</h2>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button className="btn secondary" onClick={handleImport} disabled={importing}>
+        <div>
+          <h2>Ordens de Serviço</h2>
+          <p className="page-header-sub">Prioridades, prazos e etapa atual de cada OS.</p>
+        </div>
+        <div className="page-header-actions">
+          <button className="btn" onClick={handleImport} disabled={importing}>
             {importing ? "A importar..." : "Importar do Goldylocks"}
           </button>
           <button
@@ -479,6 +493,14 @@ export function ServiceOrdersListPage() {
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="btn secondary filters-clear-btn"
+            disabled={Object.values(filters).every((v) => !v)}
+            onClick={() => setFilters({ status: "", stageId: "", supplierId: "", clientId: "", priority: "", category: "", search: "" })}
+          >
+            Limpar filtros
+          </button>
         </div>
 
         {error && <p className="error-text">{error}</p>}
@@ -487,7 +509,7 @@ export function ServiceOrdersListPage() {
           <p className="muted">A carregar...</p>
         ) : (
           <div className="os-table-scroll">
-          <table className="os-table">
+          <table className="os-table table-cards">
             <thead>
               <tr>
                 <th>Prioridade</th>
@@ -504,10 +526,12 @@ export function ServiceOrdersListPage() {
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id} className={panels.some((p) => p.id === o.id) ? "os-row-open" : undefined}>
-                  <td>
-                    <PriorityBadge priority={o.priority} label={o.priorityLabel} color={o.priorityColor} />
+                  <td data-label="Prioridade">
+                    <span title={o.priorityLabel ?? undefined}>
+                      <PriorityBadge priority={o.priority} label={shortPriority(o.priority, o.priorityLabel)} color={o.priorityColor} />
+                    </span>
                   </td>
-                  <td>
+                  <td data-label="OS" className="cell-title">
                     <button
                       type="button"
                       className="link-button"
@@ -518,12 +542,12 @@ export function ServiceOrdersListPage() {
                       {o.externalId}
                     </button>
                   </td>
-                  <td>{o.client.name}</td>
-                  <td>{o.product.name}</td>
-                  <td>
+                  <td data-label="Cliente">{o.client.name}</td>
+                  <td data-label="Produto">{o.product.name}</td>
+                  <td data-label="Estado">
                     <StatusBadge status={o.status} />
                   </td>
-                  <td>
+                  <td data-label="Etapa atual">
                     {o.currentStage ? (
                       <div className="current-stage">
                         <div className="current-stage-name">{o.currentStage.name}</div>
@@ -539,12 +563,12 @@ export function ServiceOrdersListPage() {
                         )}
                       </div>
                     ) : (
-                      "—"
+                      <span className="empty-val">Sem etapa</span>
                     )}
                   </td>
-                  <td>{new Date(o.createdAt).toLocaleDateString("pt-PT")}</td>
-                  <td>{o.deadlineAt ? new Date(o.deadlineAt).toLocaleString("pt-PT") : "—"}</td>
-                  <td>{minutesToDays(o.productionMinutes)}</td>
+                  <td data-label="Data de início" className="nowrap">{new Date(o.createdAt).toLocaleDateString("pt-PT")}</td>
+                  <td data-label="Data-limite" className="nowrap">{o.deadlineAt ? formatDateTime(o.deadlineAt) : <span className="empty-val">Sem prazo</span>}</td>
+                  <td data-label="Tempo de produção" className="nowrap">{minutesToDays(o.productionMinutes)}</td>
                 </tr>
               ))}
               {orders.length === 0 && (

@@ -157,42 +157,38 @@ export function ClientesPage() {
   return (
     <div>
       <div className="page-header">
-        <h2>Clientes</h2>
-        <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
-          <button
-            className={`btn ${view === "lista" ? "btn-primary" : ""}`}
-            onClick={() => setView("lista")}
-          >
-            Listagem
-          </button>
-          <button
-            className={`btn ${view === "analytics" ? "btn-primary" : ""}`}
-            onClick={() => setView("analytics")}
-          >
-            Analytics
-          </button>
-          <button
-            className={`btn ${view === "oportunidades" ? "btn-primary" : ""}`}
-            onClick={() => setView("oportunidades")}
-          >
-            Oportunidades
-          </button>
-          {user?.role === "ADMINISTRADOR" && (
-            <button
-              className={`btn ${view === "atribuicoes" ? "btn-primary" : ""}`}
-              onClick={() => setView("atribuicoes")}
-            >
-              Atribuições
-            </button>
-          )}
+        <div>
+          <h2>Clientes</h2>
+          <p className="page-header-sub">Carteira de clientes, notas, oportunidades e atribuições aos comerciais.</p>
         </div>
+      </div>
+
+      {/* Subpáginas como separadores (2026-12-11), com a ativa marcada. */}
+      <div className="page-tabs" role="tablist">
+        {([
+          ["lista", "Listagem"],
+          ["analytics", "Analytics"],
+          ["oportunidades", "Oportunidades"],
+          ...(user?.role === "ADMINISTRADOR" ? [["atribuicoes", "Atribuições"]] : []),
+        ] as [typeof view, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            className={`page-tab${view === key ? " active" : ""}`}
+            onClick={() => setView(key)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {view === "lista" && (
         <>
           {/* Filtros */}
-          <div className="card" style={{ marginBottom: 16 }}>
-            <div className="form-grid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr" }}>
+          <div className="card filters-card" style={{ marginBottom: 16 }}>
+            <div className="form-grid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto" }}>
               <div className="form-group">
                 <label>Pesquisa</label>
                 <input
@@ -229,6 +225,21 @@ export function ClientesPage() {
                   ))}
                 </select>
               </div>
+              <div className="form-group filters-clear">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={!q && !zona && !comercialFiltro && !statusFiltro}
+                  onClick={() => {
+                    setQ("");
+                    setZona("");
+                    setComercialFiltro("");
+                    setStatusFiltro("");
+                  }}
+                >
+                  Limpar filtros
+                </button>
+              </div>
             </div>
           </div>
 
@@ -240,7 +251,7 @@ export function ClientesPage() {
             </div>
 
             <div style={{ overflowX: "auto" }}>
-              <table className="table">
+              <table className="table table-cards">
                 <thead>
                   <tr>
                     <th>Nome</th>
@@ -260,7 +271,7 @@ export function ClientesPage() {
                       className={c.id === selected?.id ? "client-row-selected" : undefined}
                       onClick={() => setSelected(c.id === selected?.id ? null : c)}
                     >
-                      <td>
+                      <td data-label="Nome" className="cell-title">
                         <span style={{ fontWeight: 500 }}>{c.name}</span>
                         {c.whatsappactive && (
                           <span style={{ marginLeft: 6 }} title="WhatsApp ativo">
@@ -268,20 +279,20 @@ export function ClientesPage() {
                           </span>
                         )}
                       </td>
-                      <td style={{ color: "var(--color-muted)", fontSize: 13 }}>{c.taxNumber ?? "—"}</td>
-                      <td>{c.zone ?? "—"}</td>
-                      <td>{c.comercial ?? "—"}</td>
-                      <td style={{ fontSize: 13 }}>
+                      <td data-label="NIF" style={{ color: "var(--color-muted)", fontSize: 13 }}>{c.taxNumber ?? <span className="empty-val">Sem NIF</span>}</td>
+                      <td data-label="Zona">{c.zone ?? <span className="empty-val">Sem zona</span>}</td>
+                      <td data-label="Comercial">{c.comercial ?? <span className="empty-val">Sem comercial</span>}</td>
+                      <td data-label="Contacto" style={{ fontSize: 13 }}>
                         {c.phone && <div>{c.phone}</div>}
                         {c.mobile && <div>{c.mobile}</div>}
-                        {!c.phone && !c.mobile && "—"}
+                        {!c.phone && !c.mobile && <span className="empty-val">Sem contacto</span>}
                       </td>
-                      <td>
+                      <td data-label="Estado">
                         {c.status ? (
                           <Badge color={statusColor(c.status)}>{c.status}</Badge>
-                        ) : "—"}
+                        ) : <span className="empty-val">Sem estado</span>}
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td data-label="OS" style={{ textAlign: "right" }}>
                         {c._count?.serviceOrders != null ? (
                           <Badge>{c._count.serviceOrders}</Badge>
                         ) : "—"}

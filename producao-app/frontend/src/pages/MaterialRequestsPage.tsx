@@ -126,12 +126,14 @@ export function MaterialRequestsPage() {
   return (
     <div>
       <div className="page-header">
-        <h2>Material a Pedir aos Fornecedores</h2>
+        <div>
+          <h2>Material a Pedir aos Fornecedores</h2>
+          <p className="page-header-sub">
+            Matéria-prima e encomendas (ex.: vidro, alumínio, parafusos) a acompanhar até chegarem, independente das
+            Ordens de Serviço.
+          </p>
+        </div>
       </div>
-      <p className="muted" style={{ marginBottom: 16 }}>
-        Matéria-prima e encomendas (ex.: vidro, alumínio, parafusos) a acompanhar até chegarem — independente das
-        Ordens de Serviço.
-      </p>
 
       {canWrite && (
         <div className="card">

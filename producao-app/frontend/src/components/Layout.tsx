@@ -1,4 +1,4 @@
-import { SVGProps, useEffect, useState } from "react";
+import { ReactNode, SVGProps, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { canManageConfig, canManageUsers, useAuth } from "../contexts/AuthContext";
 import { useFeature } from "../contexts/FeaturesContext";
@@ -268,6 +268,62 @@ function TestBadge() {
   );
 }
 
+// Ícone dos "Clientes" (pasta de trabalho), para não se confundir com
+// "Utilizadores e Permissões".
+function IconBriefcase(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18" />
+    </svg>
+  );
+}
+
+// Ícone dos "Avisos Semanais" (envelope), diferente do Telegram.
+function IconMail(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3.5 6.5 8.5 6 8.5-6" />
+    </svg>
+  );
+}
+
+// Grupo do menu lateral que se pode recolher (2026-12-11). O estado fica
+// guardado neste computador. Se a página aberta estiver dentro do grupo,
+// ele aparece sempre aberto.
+const NAV_GROUPS_KEY = "central_nav_groups";
+function readGroups(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(NAV_GROUPS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function NavGroup({ id, label, defaultOpen = true, children }: { id: string; label: string; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState<boolean>(() => readGroups()[id] ?? defaultOpen);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify({ ...readGroups(), [id]: next }));
+    } catch {
+      /* sem armazenamento: não faz mal */
+    }
+  };
+  return (
+    <div className={`nav-group${open ? "" : " closed"}`}>
+      <button type="button" className="section-label nav-group-toggle" onClick={toggle} aria-expanded={open}>
+        <span>{label}</span>
+        <svg className="nav-group-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <div className="nav-group-items">{children}</div>
+    </div>
+  );
+}
+
 function initials(name?: string) {
   if (!name) return "?";
   const parts = name.trim().split(/\s+/);
@@ -385,19 +441,14 @@ export function Layout() {
         </div>
 
         <nav>
-          {/* Menu separado por áreas (pedido do utilizador de 2026-10-20:
-              "separa o que é gestão de produção e orçamentação" e "cria uma
-              aba para compras"). */}
+          {/* Menu reorganizado a 2026-12-11 (pedido do João: "organiza melhor
+              o programa todo"): menos secções soltas, os mesmos nomes do
+              Início e grupos que se podem recolher. As regras de acesso de
+              cada entrada são exatamente as de antes. */}
           {inicio.available && (
             <NavLink to="/" end>
               <IconHome /> Início
               {!inicio.released && <TestBadge />}
-            </NavLink>
-          )}
-          {objetivos.available && (
-            <NavLink to="/objetivos">
-              <IconTarget /> Objetivos
-              {!objetivos.released && <TestBadge />}
             </NavLink>
           )}
           {chat.available && (
@@ -407,58 +458,76 @@ export function Layout() {
               {!chat.released && <TestBadge />}
             </NavLink>
           )}
-          <div className="section-label" style={{ marginTop: 4 }}>Produção</div>
-          <NavLink to={inicio.available ? "/ordens-servico" : "/"} end>
-            <IconClipboard /> Ordens de Serviço
-          </NavLink>
-          <NavLink to="/scan">
-            <IconScan /> Ler Código
-          </NavLink>
-          {planeamento.available && (
-            <NavLink to="/planeamento">
-              <IconCalendar /> Planeamento Semanal
-              {!planeamento.released && <TestBadge />}
-            </NavLink>
-          )}
-          <NavLink to="/material-lacagem">
-            <IconDroplet /> Material em Lacagem
-          </NavLink>
-          {cutPlans.available && (
-            <NavLink to="/otimizacao-corte">
-              <IconCut /> Otimização de Corte
-              {!cutPlans.released && <TestBadge />}
-            </NavLink>
-          )}
-          <NavLink to="/reports">
-            <IconPrinter /> Listagens Imprimíveis
-          </NavLink>
 
-          <div className="section-label">Compras</div>
-          {compras.available && (
-            <NavLink to="/compras" end>
-              <IconCart /> Resumo de Compras
-              {!compras.released && <TestBadge />}
+          <NavGroup id="producao" label="Produção">
+            <NavLink to={inicio.available ? "/ordens-servico" : "/"} end>
+              <IconClipboard /> Ordens de Serviço
             </NavLink>
-          )}
-          <NavLink to="/material-a-pedir">
-            <IconShoppingCart /> Material a Pedir
-          </NavLink>
-          {glassOrders.available && (
-            <NavLink to="/pedidos-vidros">
-              <IconGlass /> Pedidos de Vidros
-              {!glassOrders.released && <TestBadge />}
+            <NavLink to="/scan">
+              <IconScan /> Ler Código
             </NavLink>
-          )}
-          {powderStock.available && (
-            <NavLink to="/po-em-stock">
-              <IconPaintBucket /> Pó em Stock
-              {!powderStock.released && <TestBadge />}
+            {planeamento.available && (
+              <NavLink to="/planeamento">
+                <IconCalendar /> Planeamento Semanal
+                {!planeamento.released && <TestBadge />}
+              </NavLink>
+            )}
+            <NavLink to="/material-lacagem">
+              <IconDroplet /> Material em Lacagem
             </NavLink>
+            {cutPlans.available && (
+              <NavLink to="/otimizacao-corte">
+                <IconCut /> Otimização de Corte
+                {!cutPlans.released && <TestBadge />}
+              </NavLink>
+            )}
+            <NavLink to="/reports">
+              <IconPrinter /> Listagens Imprimíveis
+            </NavLink>
+          </NavGroup>
+
+          <NavGroup id="compras" label="Compras">
+            {compras.available && (
+              <NavLink to="/compras" end>
+                <IconCart /> Resumo de Compras
+                {!compras.released && <TestBadge />}
+              </NavLink>
+            )}
+            <NavLink to="/material-a-pedir">
+              <IconShoppingCart /> Material a Pedir
+            </NavLink>
+            {glassOrders.available && (
+              <NavLink to="/pedidos-vidros">
+                <IconGlass /> Pedidos de Vidros
+                {!glassOrders.released && <TestBadge />}
+              </NavLink>
+            )}
+            {powderStock.available && (
+              <NavLink to="/po-em-stock">
+                <IconPaintBucket /> Pó em Stock
+                {!powderStock.released && <TestBadge />}
+              </NavLink>
+            )}
+          </NavGroup>
+
+          {(orcamentos.available || clientesFt.available) && (
+            <NavGroup id="comercial" label="Comercial">
+              {clientesFt.available && (
+                <NavLink to="/clientes">
+                  <IconBriefcase /> Clientes
+                  {!clientesFt.released && <TestBadge />}
+                </NavLink>
+              )}
+              {orcamentos.available && (
+                <NavLink to="/orcamentos">
+                  <IconFileText /> Orçamentos
+                </NavLink>
+              )}
+            </NavGroup>
           )}
 
           {(horas.available || kmViaturas.available) && (
-            <>
-              <div className="section-label">Equipa e Frota</div>
+            <NavGroup id="equipa" label="Equipa e Frota">
               {horas.available && (
                 <NavLink to="/controlo-horas">
                   <IconClock /> Controlo de Horas
@@ -471,91 +540,76 @@ export function Layout() {
                   {!kmViaturas.released && <TestBadge />}
                 </NavLink>
               )}
-            </>
+            </NavGroup>
           )}
 
-          {(orcamentos.available || clientesFt.available) && (
-            <>
-              <div className="section-label">Comercial</div>
-              {clientesFt.available && (
-                <NavLink to="/clientes">
-                  <IconUsers /> Clientes
-                  {!clientesFt.released && <TestBadge />}
+          {(objetivos.available || relatorios.available || financeiro.available || documentos.available || canManageUsers(user?.role)) && (
+            <NavGroup id="gestao" label="Gestão">
+              {objetivos.available && (
+                <NavLink to="/objetivos">
+                  <IconTarget /> Objetivos
+                  {!objetivos.released && <TestBadge />}
                 </NavLink>
               )}
-              {orcamentos.available && (
-                <NavLink to="/orcamentos">
-                  <IconFileText /> Orçamentos
+              {relatorios.available && (
+                <NavLink to="/relatorios">
+                  <IconChart /> Relatório de Produção
                 </NavLink>
               )}
-            </>
+              {canManageUsers(user?.role) && (
+                <NavLink to="/admin">
+                  <IconChartBar /> Dashboard de Gestão
+                </NavLink>
+              )}
+              {financeiro.available && (
+                <NavLink to="/financeiro">
+                  <IconWallet /> Cheques passados
+                </NavLink>
+              )}
+              {documentos.available && (
+                <NavLink to="/documentos">
+                  <IconFolder /> Catálogos e Tabelas
+                  {!documentos.released && <TestBadge />}
+                </NavLink>
+              )}
+            </NavGroup>
           )}
 
-          {documentos.available && (
-            <>
-              <div className="section-label">Documentos</div>
-              <NavLink to="/documentos">
-                <IconFolder /> Catálogos e Tabelas
-                {!documentos.released && <TestBadge />}
-              </NavLink>
-            </>
-          )}
-
-          {relatorios.available && (
-            <>
-              <div className="section-label">Gestão</div>
-              <NavLink to="/relatorios">
-                <IconChart /> Relatório de Produção
-              </NavLink>
-            </>
-          )}
-
-          {financeiro.available && (
-            <>
-              <div className="section-label">Financeiro</div>
-              <NavLink to="/financeiro">
-                <IconWallet /> Cheques passados
-              </NavLink>
-            </>
-          )}
-
-          {canManageConfig(user?.role) && (
-            <>
-              <div className="section-label">Configuração</div>
-              <NavLink to="/products">
-                <IconBox /> Produtos
-              </NavLink>
-              <NavLink to="/stages">
-                <IconLayers /> Etapas
-              </NavLink>
-              <NavLink to="/production-lines">
-                <IconRoute /> Linhas de Produção
-              </NavLink>
-              <NavLink to="/suppliers">
-                <IconTruck /> Fornecedores
-              </NavLink>
-            </>
-          )}
-
-          {canManageUsers(user?.role) && (
-            <>
-              <div className="section-label">Administração</div>
-              <NavLink to="/admin">
-                <IconChartBar /> Dashboard de Gestão
-              </NavLink>
-              <NavLink to="/users">
-                <IconUsers /> Utilizadores e Permissões
-              </NavLink>
-              <NavLink to="/acessos">
-                <IconKey /> Acessos
-              </NavLink>
-              <NavLink to="/avisos-telegram">
-                <IconSend /> Avisos Telegram
-              </NavLink>
-              <NavLink to="/emails-automaticos">
-                <IconSend /> Avisos Semanais
-              </NavLink>
-            </>
+          {(canManageConfig(user?.role) || canManageUsers(user?.role)) && (
+            <NavGroup id="definicoes" label="Definições" defaultOpen={false}>
+              {canManageConfig(user?.role) && (
+                <>
+                  <NavLink to="/products">
+                    <IconBox /> Produtos
+                  </NavLink>
+                  <NavLink to="/stages">
+                    <IconLayers /> Etapas
+                  </NavLink>
+                  <NavLink to="/production-lines">
+                    <IconRoute /> Linhas de Produção
+                  </NavLink>
+                  <NavLink to="/suppliers">
+                    <IconTruck /> Fornecedores
+                  </NavLink>
+                </>
+              )}
+              {canManageUsers(user?.role) && (
+                <>
+                  <NavLink to="/users">
+                    <IconUsers /> Utilizadores e Permissões
+                  </NavLink>
+                  <NavLink to="/acessos">
+                    <IconKey /> Acessos
+                  </NavLink>
+                  <NavLink to="/avisos-telegram">
+                    <IconSend /> Avisos Telegram
+                  </NavLink>
+                  <NavLink to="/emails-automaticos">
+                    <IconMail /> Avisos Semanais
+                  </NavLink>
+                </>
+              )}
+            </NavGroup>
           )}
         </nav>
 

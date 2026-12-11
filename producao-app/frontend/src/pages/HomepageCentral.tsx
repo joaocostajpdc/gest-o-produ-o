@@ -448,7 +448,7 @@ const ATALHOS = [
   { label: "Ordens de Serviço", to: "/ordens-servico",  color: "#1d4ed8" },
   { label: "Orçamentos",        to: "/orcamentos",       color: "#b45309" },
   { label: "Planeamento",       to: "/planeamento",      color: "#0f766e" },
-  { label: "Materiais",         to: "/pedidos-material", color: "#7c3aed" },
+  { label: "Material a Pedir",  to: "/material-a-pedir", color: "#7c3aed" },
   { label: "Horas",             to: "/controlo-horas",   color: "#be185d" },
   { label: "Clientes",          to: "/clientes",         color: "#0369a1" },
 ];
@@ -529,7 +529,7 @@ const WIDGET_LINKS: Record<WidgetId, string> = {
   objetivos:   "/objetivos",
   planeamento: "/planeamento",
   atalhos:     "",
-  material:    "/pedidos-material",
+  material:    "/material-a-pedir",
 };
 
 const WIDGET_TITLES: Record<WidgetId, string> = {
@@ -625,6 +625,7 @@ interface Dept { key: string; label: string; to: string; icon: React.ReactNode; 
 export function HomepageCentral() {
   const { user } = useAuth();
   const objetivos = useFeature("objetivos");
+  const clientesFt = useFeature("clientes");
 
   const firstName = user?.name?.split(" ")[0];
 
@@ -667,7 +668,7 @@ export function HomepageCentral() {
     { key: "producao",       label: "Produção",      to: "/ordens-servico", icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" },
     { key: "administrativo", label: "Administrativo", to: "/controlo-horas", icon: icons.admin,     color: "#be185d", soft: "#fce7f3" },
     { key: "financeiro",     label: "Financeiro",     to: "/financeiro",     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" },
-    { key: "comercial",      label: "Comercial",      to: "/orcamentos",     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" },
+    { key: "comercial",      label: "Comercial",      to: clientesFt.available ? "/clientes" : "/orcamentos",     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" },
     ...(objetivos.available ? [{ key: "objetivos", label: "Objetivos", to: "/objetivos", icon: icons.objetivos, color: "#16309e", soft: "#eef1ff", dashed: true }] : []),
   ];
 

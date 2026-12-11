@@ -6,7 +6,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import type { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../middleware/auth";
 import { computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
-import { ASSIGN_KEY, clientScope, normName, scopedClient } from "../services/clientAccess";
+import { ASSIGN_KEY, clientScope, getPortfolio, normName, readAssignments, resolvePortfolio, scopedClient } from "../services/clientAccess";
 import {
   analyzePurchasePatterns,
   isAlert,
@@ -30,8 +30,11 @@ clientsRouter.use(requireAuth);
 // ---------------------------------------------------------------------------
 clientsRouter.get(
   "/",
-  asyncHandler(async (_req, res) => {
-    res.json(await prisma.client.findMany({ orderBy: { name: "asc" } }));
+  asyncHandler(async (req, res) => {
+    // comerciais só recebem os clientes da carteira (a produção mantém a lista completa)
+    const p = await getPortfolio(req.user);
+    const where = p.kind === "COMERCIAL" ? await clientScope(req.user) : {};
+    res.json(await prisma.client.findMany({ where, orderBy: { name: "asc" } }));
   })
 );
 
@@ -64,11 +67,42 @@ clientsRouter.get(
   "/comercial/atribuicoes",
   asyncHandler(async (req, res) => {
     if (req.user?.role !== "ADMINISTRADOR") return res.status(403).json({ error: "Apenas administradores." });
-    const [row, users] = await Promise.all([
+    const [row, users, comerciais, assignments] = await Promise.all([
       prisma.appSetting.findUnique({ where: { key: ASSIGN_KEY } }),
       prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
+      prisma.client.groupBy({ by: ["comercial"], where: { comercial: { not: null } }, _count: { _all: true }, orderBy: { comercial: "asc" } }),
+      readAssignments(),
     ]);
-    res.json({ map: row?.value ?? {}, users });
+    const counts = new Map<string, number>();
+    for (const c of comerciais) {
+      const k = normName(c.comercial as string);
+      counts.set(k, (counts.get(k) ?? 0) + c._count._all);
+    }
+    const usedBy = new Map<string, string[]>();
+    const rows = users.map((u) => {
+      const p = resolvePortfolio(u, assignments, users);
+      const names = p.kind === "COMERCIAL" ? p.names : [];
+      for (const n of names) usedBy.set(n, [...(usedBy.get(n) ?? []), u.name]);
+      // sugestão (não aplicada): nome do utilizador coincide com um comercial do Goldylocks
+      const suggestion = counts.has(normName(u.name)) ? normName(u.name) : null;
+      return {
+        ...u,
+        comercial: p.kind === "COMERCIAL",
+        source: p.kind === "COMERCIAL" ? p.source : null,
+        names,
+        clients: names.reduce((a, n) => a + (counts.get(n) ?? 0), 0),
+        suggestion,
+      };
+    });
+    res.json({
+      map: row?.value ?? {},
+      users: rows,
+      comerciais: comerciais.map((c) => ({
+        name: c.comercial,
+        clients: c._count._all,
+        assignedTo: usedBy.get(normName(c.comercial as string)) ?? [],
+      })),
+    });
   })
 );
 
@@ -79,10 +113,12 @@ clientsRouter.put(
     const body = (req.body?.map ?? {}) as Record<string, unknown>;
     const map: Record<string, string[]> = {};
     const owner = new Map<string, string>();
-    const validIds = new Set((await prisma.user.findMany({ select: { id: true } })).map((u) => u.id));
+    const allUsers = await prisma.user.findMany({ select: { id: true, role: true } });
+    const validIds = new Set(allUsers.map((u) => u.id));
+    const adminIds = new Set(allUsers.filter((u) => u.role === "ADMINISTRADOR").map((u) => u.id));
     for (const [uid, v] of Object.entries(body)) {
       if (!Array.isArray(v)) continue;
-      if (!validIds.has(uid)) return res.status(400).json({ error: `Utilizador desconhecido: ${uid}` });
+      if (!validIds.has(uid) || adminIds.has(uid)) return res.status(400).json({ error: `Utilizador desconhecido: ${uid}` });
       const names = v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean);
       if (names.some((n) => n.includes("*"))) return res.status(400).json({ error: "O acesso total (*) não é permitido: só administradores veem todos os clientes." });
       for (const n of names) {
@@ -90,7 +126,8 @@ clientsRouter.put(
         if (owner.has(k) && owner.get(k) !== uid) return res.status(400).json({ error: `O comercial "${n}" está atribuído a mais de um utilizador.` });
         owner.set(k, uid);
       }
-      if (names.length) map[uid] = names;
+      // lista vazia = comercial marcado, carteira pelo próprio nome (se inequívoco)
+      map[uid] = names;
     }
     await prisma.appSetting.upsert({
       where: { key: ASSIGN_KEY },

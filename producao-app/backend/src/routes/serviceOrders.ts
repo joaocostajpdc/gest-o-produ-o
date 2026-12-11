@@ -5,7 +5,7 @@ import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/permissions";
 import { asyncHandler } from "../utils/asyncHandler";
-import { serviceOrderScope } from "../services/clientAccess";
+import { denyPortfolioUsers, serviceOrderScope } from "../services/clientAccess";
 import { canUseFeature, requireFeature } from "../config/featureReleases";
 import { comparePriority, computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
 import { getCurrentProductionMinutes, getStageResidenceMinutes, startProduction } from "../services/timeTrackingService";
@@ -149,9 +149,10 @@ function serializeListItem(order: any, now: Date) {
 serviceOrdersRouter.get(
   "/pending-summary",
   requirePermission("serviceOrders:read"),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const osScope = await serviceOrderScope(req.user);
     const orders = await prisma.serviceOrder.findMany({
-      where: { status: { in: ["NAO_INICIADA", "EM_PRODUCAO"] } },
+      where: { AND: [{ status: { in: ["NAO_INICIADA", "EM_PRODUCAO"] } }, ...(osScope ? [osScope] : [])] },
       orderBy: [{ deadlineAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
       take: 8,
       select: {
@@ -507,6 +508,7 @@ serviceOrdersRouter.get(
 // ---------------------------------------------------------------------------
 serviceOrdersRouter.post(
   "/import",
+  denyPortfolioUsers,
   requirePermission("serviceOrders:changeStatus"),
   asyncHandler(async (req, res) => {
     const result = await importPendingServiceOrders(req.user?.id);
@@ -520,6 +522,7 @@ serviceOrdersRouter.post(
 // ficheiro PDF em bruto (Content-Type: application/pdf), não JSON.
 serviceOrdersRouter.post(
   "/import-pdf",
+  denyPortfolioUsers,
   requirePermission("serviceOrders:changeStatus"),
   express.raw({ type: ["application/pdf", "application/octet-stream"], limit: "15mb" }),
   asyncHandler(async (req, res) => {

@@ -99,6 +99,13 @@ async function apiTests() {
   const [ua, ub, adm] = await Promise.all([mk("Ana Antunes", "SUPERVISOR"), mk("Bruno Bastos", "OPERARIO"), mk("Admin", "ADMINISTRADOR")]);
   const token = (u: { id: string; email: string; name: string; role: any }) => signToken({ id: u.id, email: u.email, name: u.name, role: u.role });
   const [ta, tb, tadm] = [token(ua), token(ub), token(adm)];
+  const prod = await mk("Carlos Produção", "SUPERVISOR"); // só produção: não marcado como comercial
+  const tprod = token(prod);
+  const setMap = (value: Record<string, string[]>) =>
+    prisma.appSetting.upsert({ where: { key: "clientes.comerciais" }, create: { key: "clientes.comerciais", value }, update: { value } });
+  // A e B marcados como comerciais; carteira pelo próprio nome (correspondência inequívoca)
+  const baseMap = { [ua.id]: [] as string[], [ub.id]: [] as string[] };
+  await setMap(baseMap);
 
   const ca = await prisma.client.create({ data: { externalId: "100", name: "Cliente A", comercial: "ANA ANTUNES", taxNumber: "PT 501 000 001" } });
   const cb = await prisma.client.create({ data: { externalId: "200", name: "Cliente B", comercial: "Bruno Bastos", taxNumber: "502000002" } });
@@ -217,9 +224,11 @@ async function apiTests() {
       const bad = await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ua.id]: ["*"] } }) });
       assert.equal(bad.status, 400);
       // mesmo gravado diretamente, "*" é ignorado
-      await prisma.appSetting.upsert({ where: { key: "clientes.comerciais" }, create: { key: "clientes.comerciais", value: { [ub.id]: ["*"] } }, update: { value: { [ub.id]: ["*"] } } });
-      assert.equal((await call(tb, "/comercial")).body.length, 0);
-      await prisma.appSetting.delete({ where: { key: "clientes.comerciais" } });
+      await setMap({ [ua.id]: ["*"], [ub.id]: [] });
+      assert.equal((await call(ta, "/comercial")).body.length, 2); // "*" ignorado → só pelo nome (A tem os 2 clientes nesta altura)
+      await setMap({ [ua.id]: ["*", "nome inexistente"], [ub.id]: [] });
+      assert.equal((await call(ta, "/comercial")).body.length, 0);
+      await setMap(baseMap);
     });
     await t("nome atribuído a dois utilizadores é recusado", async () => {
       const r = await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [ua.id]: ["Ana Antunes"], [ub.id]: ["ANA ANTUNES"] } }) });
@@ -237,7 +246,39 @@ async function apiTests() {
       assert.equal(r.status, 200);
       assert.equal((await call(tb, "/comercial")).body.length, 2);
       assert.equal((await call(ta, "/comercial")).body.length, 0); // nome agora é de B
-      await prisma.appSetting.delete({ where: { key: "clientes.comerciais" } });
+      await setMap(baseMap);
+    });
+    await t("utilizador não marcado como comercial: sem carteira, permissões de produção intactas", async () => {
+      assert.equal((await call(tprod, "/comercial")).body.length, 0);
+      assert.equal((await call(tprod, `/comercial/${ca.id}/atividade`)).status, 404);
+      const os = (tk: string, path: string) => fetch(base.replace("/clients", "/service-orders") + path, { headers: { Authorization: `Bearer ${tk}` } });
+      assert.equal((await os(tprod, `/${osB.id}`)).status, 200);
+      assert.equal((await (await os(tprod, "/pending-summary")).json()).length, 2); // NAO_INICIADA + EM_PRODUCAO de A e B
+      assert.equal((await call(tprod, "")).body.length, 2); // lista simples para filtros de OS
+    });
+    await t("comercial: todos os endpoints de OS limitados à carteira", async () => {
+      const api = (tk: string, path: string, init: RequestInit = {}) =>
+        fetch(base.replace("/clients", "") + path, { ...init, headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json" } });
+      await prisma.client.update({ where: { id: cb.id }, data: { comercial: "Bruno Bastos" } });
+      const summary = await (await api(ta, "/service-orders/pending-summary")).json();
+      assert.ok(summary.length > 0 && summary.every((o: any) => o.client.name === "Cliente A"));
+      for (const p of ["", "/history", "/pdf", "/label-barcode"]) assert.equal((await api(ta, `/service-orders/${osB.id}${p}`)).status, 404, p);
+      assert.equal((await api(ta, `/service-orders/${osB.id}/start`, { method: "POST" })).status, 404);
+      assert.equal((await api(ta, "/service-orders/import", { method: "POST", body: "{}" })).status, 403);
+      for (const p of ["/reports/service-orders", "/relatorios/producao", "/planeamento", "/cut-plans", "/glass-orders", "/lacagem-guias/x"])
+        assert.equal((await api(ta, p)).status, 403, p);
+      assert.notEqual((await api(tadm, "/reports/service-orders")).status, 403);
+      const simple = (await call(ta, "")).body;
+      assert.deepEqual(simple.map((c: any) => c.id), [ca.id]);
+    });
+    await t("ecrã de atribuições: estado por utilizador", async () => {
+      const r = (await call(tadm, "/comercial/atribuicoes")).body;
+      const a = r.users.find((u: any) => u.id === ua.id);
+      assert.equal(a.comercial, true);
+      assert.equal(a.source, "nome");
+      assert.equal(a.clients, 1);
+      assert.equal(r.users.find((u: any) => u.id === prod.id).comercial, false);
+      assert.equal((await call(tadm, "/comercial/atribuicoes", { method: "PUT", body: JSON.stringify({ map: { [adm.id]: [] } }) })).status, 400);
     });
     await t("linhas de artigos: importação sem duplicar e sem alterar totais", async () => {
       const xls = (rows: string[][]) =>

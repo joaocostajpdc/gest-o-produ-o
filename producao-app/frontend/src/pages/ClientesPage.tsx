@@ -23,7 +23,7 @@ type Analytics = {
 
 type Periodo = "mes" | "trimestre" | "ano" | "tudo";
 
-type View = "lista" | "analytics" | "oportunidades";
+type View = "lista" | "analytics" | "oportunidades" | "atribuicoes";
 
 function Badge({ children, color }: { children: React.ReactNode; color?: string; }) {
   return (
@@ -61,6 +61,7 @@ function WhatsAppIcon() {
 
 export function ClientesPage() {
   const clientes = useFeature("clientes");
+  const { user } = useAuth();
 
   const [view, setView] = useState<View>("lista");
   const [clients, setClients] = useState<Client[]>([]);
@@ -176,6 +177,14 @@ export function ClientesPage() {
           >
             Oportunidades
           </button>
+          {user?.role === "ADMINISTRADOR" && (
+            <button
+              className={`btn ${view === "atribuicoes" ? "btn-primary" : ""}`}
+              onClick={() => setView("atribuicoes")}
+            >
+              Atribuições
+            </button>
+          )}
         </div>
       </div>
 
@@ -300,6 +309,8 @@ export function ClientesPage() {
       )}
 
       {view === "oportunidades" && <OportunidadesView />}
+
+      {view === "atribuicoes" && user?.role === "ADMINISTRADOR" && <AtribuicoesView />}
     </div>
   );
 }
@@ -907,6 +918,116 @@ function OportunidadesView() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Atribuições da carteira comercial (só administrador)
+// ---------------------------------------------------------------------------
+type AtribUser = {
+  id: string; name: string; role: string; comercial: boolean; source: string | null;
+  names: string[]; clients: number; suggestion: string | null;
+};
+type Atrib = {
+  map: Record<string, string[]>;
+  users: AtribUser[];
+  comerciais: { name: string; clients: number; assignedTo: string[] }[];
+};
+
+function AtribuicoesView() {
+  const [data, setData] = useState<Atrib | null>(null);
+  const [draft, setDraft] = useState<Record<string, string[]>>({});
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const d = await api.get<Atrib>("/clients/comercial/atribuicoes");
+    setData(d);
+    setDraft(d.map ?? {});
+  }
+  useEffect(() => { load().catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Erro." })); }, []);
+
+  async function save() {
+    setBusy(true); setMsg(null);
+    try {
+      await api.put("/clients/comercial/atribuicoes", { map: draft });
+      await load();
+      setMsg({ ok: true, text: "Atribuições guardadas." });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Erro ao guardar." });
+    } finally { setBusy(false); }
+  }
+
+  if (!data) return <div className="card">{msg ? <div className="alert alert-error">{msg.text}</div> : <Empty>A carregar…</Empty>}</div>;
+  const toggle = (u: AtribUser, on: boolean) => {
+    const next = { ...draft };
+    if (on) next[u.id] = next[u.id] ?? [];
+    else delete next[u.id];
+    setDraft(next);
+  };
+  const setNames = (uid: string, names: string[]) => setDraft({ ...draft, [uid]: names });
+  const unassigned = data.comerciais.filter((c) => c.assignedTo.length === 0);
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, alignItems: "start" }}>
+      <div className="card">
+        <h3 style={{ marginTop: 0, fontSize: 14 }}>Utilizadores comerciais</h3>
+        <p style={{ fontSize: 12, color: "var(--color-muted)", marginTop: 0 }}>
+          Um utilizador marcado como comercial só vê os clientes e as O.S. da sua carteira e deixa de aceder às áreas de produção que mostram OS de todos os clientes.
+          Sem nomes escolhidos, usa-se o nome do utilizador se coincidir de forma inequívoca. Os administradores veem sempre tudo.
+        </p>
+        {msg && <div className={`alert ${msg.ok ? "" : "alert-error"}`}>{msg.text}</div>}
+        <datalist id="comerciais-goldylocks">{data.comerciais.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+        <table className="table" style={{ fontSize: 13 }}>
+          <thead><tr><th>Utilizador</th><th>Comercial</th><th>Nomes no Goldylocks</th><th>Clientes</th></tr></thead>
+          <tbody>
+            {data.users.filter((u) => u.role !== "ADMINISTRADOR").map((u) => {
+              const on = draft[u.id] !== undefined;
+              const names = draft[u.id] ?? [];
+              return (
+                <tr key={u.id}>
+                  <td>{u.name}<div style={{ fontSize: 11, color: "var(--color-muted)" }}>{u.role}</div></td>
+                  <td><input type="checkbox" checked={on} onChange={(e) => toggle(u, e.target.checked)} /></td>
+                  <td>
+                    {on ? (
+                      <>
+                        {names.map((n, i) => (
+                          <div key={i} style={{ display: "flex", gap: 4, marginBottom: 2 }}>
+                            <input list="comerciais-goldylocks" value={n} style={{ fontSize: 12, flex: 1 }}
+                              onChange={(e) => setNames(u.id, names.map((x, j) => (j === i ? e.target.value : x)))} />
+                            <button className="btn" style={{ fontSize: 11, padding: "0 6px" }} onClick={() => setNames(u.id, names.filter((_, j) => j !== i))}>×</button>
+                          </div>
+                        ))}
+                        <button className="btn" style={{ fontSize: 11, padding: "1px 6px" }} onClick={() => setNames(u.id, [...names, ""])}>+ nome</button>
+                        {names.length === 0 && (
+                          <div style={{ fontSize: 11, color: u.source === "sem-correspondencia" ? "#b91c1c" : "var(--color-muted)" }}>
+                            {u.source === "sem-correspondencia" ? "Sem correspondência segura pelo nome: sem acesso." : "Pelo nome do utilizador."}
+                          </div>
+                        )}
+                      </>
+                    ) : u.suggestion ? <span style={{ fontSize: 11, color: "var(--color-muted)" }}>Sugestão: nome coincide com um comercial</span> : "—"}
+                  </td>
+                  <td style={{ textAlign: "right" }}>{u.comercial ? u.clients : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <button className="btn btn-primary" disabled={busy} onClick={save}>Guardar</button>
+      </div>
+      <div className="card">
+        <h3 style={{ marginTop: 0, fontSize: 14 }}>Comerciais no Goldylocks</h3>
+        {unassigned.length > 0 && <div className="alert" style={{ fontSize: 12 }}>{unassigned.length} sem utilizador atribuído: os seus clientes só são visíveis para administradores.</div>}
+        <table className="table" style={{ fontSize: 13 }}>
+          <thead><tr><th>Comercial</th><th style={{ textAlign: "right" }}>Clientes</th><th>Utilizador</th></tr></thead>
+          <tbody>
+            {data.comerciais.map((c) => (
+              <tr key={c.name}><td>{c.name}</td><td style={{ textAlign: "right" }}>{c.clients}</td><td>{c.assignedTo.join(", ") || "—"}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

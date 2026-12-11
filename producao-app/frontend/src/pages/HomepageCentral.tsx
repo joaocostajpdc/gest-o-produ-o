@@ -620,7 +620,7 @@ function CustomizePanel({ activeIds, availableFeatures, onAdd, onClose }: Custom
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
-interface Dept { key: string; label: string; to: string; icon: React.ReactNode; color: string; soft: string; dashed?: boolean }
+interface Dept { key: string; label: string; desc?: string; to: string; icon: React.ReactNode; color: string; soft: string; dashed?: boolean }
 
 export function HomepageCentral() {
   const { user } = useAuth();
@@ -665,20 +665,27 @@ export function HomepageCentral() {
   const handleAdd    = (id: WidgetId) => { persistOrder([...widgetOrder, id]); };
 
   const depts: Dept[] = [
-    { key: "producao",       label: "Produção",      to: "/ordens-servico", icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" },
-    { key: "administrativo", label: "Administrativo", to: "/controlo-horas", icon: icons.admin,     color: "#be185d", soft: "#fce7f3" },
-    { key: "financeiro",     label: "Financeiro",     to: "/financeiro",     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" },
-    { key: "comercial",      label: "Comercial",      to: clientesFt.available ? "/clientes" : "/orcamentos",     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" },
-    ...(objetivos.available ? [{ key: "objetivos", label: "Objetivos", to: "/objetivos", icon: icons.objetivos, color: "#16309e", soft: "#eef1ff", dashed: true }] : []),
+    { key: "producao",       label: "Produção",      desc: "Ordens de serviço, planeamento e lacagem", to: "/ordens-servico", icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" },
+    { key: "administrativo", label: "Administrativo", desc: "Horas da equipa e carrinhas", to: "/controlo-horas", icon: icons.admin,     color: "#be185d", soft: "#fce7f3" },
+    { key: "financeiro",     label: "Financeiro",     desc: "Cheques e pagamentos", to: "/financeiro",     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" },
+    { key: "comercial",      label: "Comercial",      desc: "Clientes e orçamentos", to: clientesFt.available ? "/clientes" : "/orcamentos",     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" },
+    ...(objetivos.available ? [{ key: "objetivos", label: "Objetivos", desc: "Faturação e encomendas do período", to: "/objetivos", icon: icons.objetivos, color: "#16309e", soft: "#eef1ff", dashed: true }] : []),
   ];
 
   return (
     <div className="hc">
       {/* ── Saudação ── */}
       <header className="hc-head">
-        <h1>{greeting()}{firstName ? `, ${firstName}` : ""}</h1>
-        <p>Escolhe a área em que vais trabalhar.</p>
+        <div>
+          <div className="hc-head-kicker">Painel inicial</div>
+          <h1>{greeting()}{firstName ? `, ${firstName}` : ""}</h1>
+        </div>
+        <p className="hc-head-date">
+          {new Date().toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+        </p>
       </header>
+
+      <div className="hc-section-title">Áreas</div>
 
       {/* ── Departamentos ── */}
       <nav className="hc-depts" aria-label="Departamentos">
@@ -690,7 +697,11 @@ export function HomepageCentral() {
             style={{ "--dc": d.color, "--ds": d.soft } as React.CSSProperties}
           >
             <span className="hc-dept-icon">{d.icon}</span>
-            <span className="hc-dept-label">{d.label}</span>
+            <span className="hc-dept-text">
+              <span className="hc-dept-label">{d.label}</span>
+              {d.desc && <span className="hc-dept-desc">{d.desc}</span>}
+            </span>
+            <span className="hc-dept-arrow" aria-hidden="true">›</span>
           </Link>
         ))}
       </nav>
@@ -925,6 +936,43 @@ export function HomepageCentral() {
         .hw-mat-sup { font-size:.75rem; color:var(--fg-muted,#6b7280); }
         .hw-mat-age { font-size:.74rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .hw-mat-age--late { color:#dc2626; }
+
+        /* ── Estilo ERP (2026-12-11): sóbrio, alinhado à esquerda, painéis
+              com cabeçalho e cantos retos, como o resto da Central. ── */
+        .hc { gap:16px; padding:24px 28px 48px; max-width:1280px; }
+        .hc-head { text-align:left; display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap;
+          background:#fff; border:1px solid var(--color-border,#d9dde3); border-radius:4px; padding:16px 20px; border-left:4px solid var(--color-primary,#1a4480); }
+        .hc-head-kicker { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:#7a8596; margin-bottom:2px; }
+        .hc-head h1 { font-size:20px; margin:0; color:var(--color-text,#1a2033); }
+        .hc-head-date { margin:0; font-size:13px; color:#5f6b7a; }
+        .hc-head-date::first-letter { text-transform:uppercase; }
+        .hc-section-title, .hc-toolbar-title { font-size:11px; font-weight:700; color:#5f6b7a; text-transform:uppercase; letter-spacing:.08em; margin-bottom:-6px; }
+        .hc-depts { grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+        .hc-dept { flex-direction:row; align-items:center; gap:12px; padding:12px 14px; border-radius:4px; background:#fff;
+          border:1px solid var(--color-border,#d9dde3); border-left:3px solid var(--dc); }
+        .hc-dept:hover { transform:none; box-shadow:none; border-color:var(--dc); background:#f8fafc; }
+        .hc-dept--dashed { border:1px solid var(--color-border,#d9dde3) !important; border-left:3px solid var(--dc) !important; }
+        .hc-dept-icon { width:36px; height:36px; border-radius:4px; flex-shrink:0; }
+        .hc-dept-icon svg { width:20px; height:20px; }
+        .hc-dept-text { display:flex; flex-direction:column; min-width:0; flex:1; }
+        .hc-dept-label { font-size:14px; font-weight:700; color:var(--color-text,#1a2033); text-align:left; }
+        .hc-dept-desc { font-size:12px; line-height:1.35; color:#6b7685; }
+        .hc-dept-arrow { color:#a0a8b5; font-size:20px; line-height:1; }
+        .hc-dept:hover .hc-dept-arrow { color:var(--dc); }
+        .hc-btn { border-radius:3px; border-width:1px; padding:0 12px; height:30px; font-size:12.5px; }
+        .hc-btn--active { background:var(--color-primary,#1a4480); border-color:var(--color-primary,#1a4480); }
+        .hc-grid { gap:12px; }
+        .hw { border-radius:4px; border-width:1px; border-color:var(--color-border,#d9dde3); padding:0; gap:0; overflow:hidden; }
+        .hw-head { background:#f1f3f6; border-bottom:1px solid var(--color-border,#d9dde3); padding:9px 14px; }
+        .hw-head h2 { font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#3d4757; }
+        .hw-body { padding:12px 14px 14px; }
+        .hw-os-row { border-radius:3px; }
+        .hw-os-badge { border-radius:3px; }
+        .hw-obj-tab { border-radius:3px; }
+        .hw-obj-tab--active { background:var(--color-primary,#1a4480); }
+        .hw-atalho { border-radius:3px; background:#f6f7f9; color:var(--color-text,#1a2033); border:1px solid var(--color-border,#d9dde3); border-left:3px solid var(--ac); justify-content:flex-start; text-align:left; padding:9px 10px; }
+        .hw-atalho:hover { transform:none; background:#eef3fb; }
+        .hc-customize-panel, .hc-customize-item, .hc-widgets-empty { border-radius:4px; }
 
         /* ── Dark mode ── */
         @media (prefers-color-scheme:dark) {

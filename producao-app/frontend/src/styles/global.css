@@ -3729,3 +3729,32 @@ tbody tr:hover td { background: #eef3fb; }
   .filters-bar > select { flex: 1 1 0; min-width: 0; }
   .filters-bar > input[type="text"], .filters-bar > input:not([type]) { flex: 1.6 1 0; min-width: 0; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MENU LATERAL — estilo ERP (2026-12-11, João: "melhora a barra lateral")
+   Linhas compactas, separadores entre grupos, destaque do item ativo com
+   barra azul e fundo claro, utilizador e perfil no fundo.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.sidebar { background: #172238; border-right: 1px solid #0f1828; }
+.sidebar-brand { background: #121b2e; padding: 12px 14px; }
+.sidebar-brand-sub { color: #7d8aa6; }
+.sidebar nav { padding: 6px 0 8px; }
+.sidebar .nav-group { margin-top: 0; border-top: 1px solid rgba(255, 255, 255, 0.06); padding: 4px 0; }
+.sidebar .section-label.nav-group-toggle { margin: 2px 8px; padding: 5px 10px; font-size: 10.5px; color: #8494b5; letter-spacing: .1em; }
+.sidebar a { margin: 0 8px; padding: 6px 10px; border-radius: 3px; font-size: 13px; color: #b3c0d8; gap: 10px; }
+.sidebar a svg { width: 16px; height: 16px; opacity: .75; }
+.sidebar a:hover:not(.active) { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.sidebar a.active { background: #e9effa; color: #12305f; box-shadow: inset 3px 0 0 #2f74d0; font-weight: 600; }
+.sidebar a.active svg { color: #2f74d0; opacity: 1; }
+.sidebar .user-box { background: #121b2e; padding: 10px 14px; }
+.sidebar .user-box .role { color: #7d8aa6; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
+.sidebar .avatar { border-radius: 4px; background: #2f74d0; }
+
+/* Menu recolhido só com ícones: o ícone ativo continua legível */
+@media (min-width: 901px) {
+  .app-shell.sb-hover .sidebar:not(:hover):not(:focus-within) a.active { color: transparent; }
+  .app-shell.sb-hover .sidebar:not(:hover):not(:focus-within) a.active svg { color: #2f74d0; }
+}
+@media (max-width: 900px) {
+  .sidebar a { padding: 11px 12px; font-size: 15px; }
+}

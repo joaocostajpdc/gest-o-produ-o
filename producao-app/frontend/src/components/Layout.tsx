@@ -383,6 +383,19 @@ export function Layout() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  // Nome da página ao passar o rato nos ícones do menu (útil com o menu
+  // recolhido só com ícones, 2026-12-11). Usa o texto do próprio link.
+  useEffect(() => {
+    document.querySelectorAll<HTMLAnchorElement>(".sidebar nav a").forEach((a) => {
+      const text = Array.from(a.childNodes)
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent ?? "")
+        .join("")
+        .trim();
+      if (text && a.title !== text) a.title = text;
+    });
+  });
+
   // Dentro de um separador da área de trabalho (iframe do próprio programa):
   // só a página, sem menu lateral nem barra do telemóvel (2026-10-24).
   if (typeof window !== "undefined" && window.self !== window.top) {

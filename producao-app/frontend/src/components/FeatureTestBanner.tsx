@@ -23,6 +23,17 @@ export function FeatureTestBanner({ featureKey, label }: { featureKey: string; l
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
+  // Aviso compacto (2026-12-11): uma faixa fina; "Gerir teste" abre o
+  // painel completo e o ✕ esconde-a neste computador.
+  const hideKey = `ftb_hidden_${featureKey}`;
+  const [expanded, setExpanded] = useState(false);
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(hideKey) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     if (!isAdmin || feature.released) return;
@@ -54,6 +65,38 @@ export function FeatureTestBanner({ featureKey, label }: { featureKey: string; l
   const testerUsers = users.filter((u) => testers.includes(u.id));
   const candidates = users.filter((u) => !testers.includes(u.id));
 
+  if (hidden) return null;
+
+  if (!expanded) {
+    return (
+      <div className="ftb-strip">
+        <span className="ftb-dot" aria-hidden="true" />
+        <span className="ftb-text">
+          <strong>Em teste:</strong> só os administradores{testers.length > 0 ? ` e ${testers.length} utilizador${testers.length > 1 ? "es" : ""}` : ""} veem {label}.
+        </span>
+        <button type="button" className="ftb-link" onClick={() => setExpanded(true)}>
+          Gerir teste
+        </button>
+        <button
+          type="button"
+          className="ftb-close"
+          title="Esconder este aviso neste computador"
+          aria-label="Esconder aviso"
+          onClick={() => {
+            setHidden(true);
+            try {
+              localStorage.setItem(hideKey, "1");
+            } catch {
+              /* sem armazenamento: não faz mal */
+            }
+          }}
+        >
+          ✕
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="card" style={{ borderLeft: "4px solid #d97706", background: "#fffbeb" }}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
@@ -71,6 +114,9 @@ export function FeatureTestBanner({ featureKey, label }: { featureKey: string; l
           }}
         >
           Aprovar e lançar para todos
+        </button>
+        <button type="button" className="btn secondary" onClick={() => setExpanded(false)}>
+          Fechar
         </button>
       </div>
 

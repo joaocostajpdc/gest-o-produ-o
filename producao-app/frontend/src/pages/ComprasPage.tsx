@@ -56,7 +56,10 @@ export function ComprasPage() {
   return (
     <div>
       <div className="page-header">
-        <h2>Compras</h2>
+        <div>
+          <h2>Resumo de Compras</h2>
+          <p className="page-header-sub">Tudo o que está por pedir e por receber, num só sítio.</p>
+        </div>
       </div>
       <FeatureTestBanner featureKey={FEATURE_KEY} label="a página Compras" />
 

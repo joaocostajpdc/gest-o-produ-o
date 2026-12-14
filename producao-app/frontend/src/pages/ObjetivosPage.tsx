@@ -156,13 +156,13 @@ export function ObjetivosPage() {
     setImportingXls(true);
     setNotice(null);
     try {
-      const r = await api.postFile<{ from: string; to: string; count: number; totalNet: number }>(
+      const r = await api.postFile<{ kind?: "ENCOMENDAS" | "FATURACAO"; from: string; to: string; count: number; totalNet: number }>(
         `/objetivos/importar-xls?filename=${encodeURIComponent(file.name)}`,
         file,
         file.type || "application/vnd.ms-excel"
       );
       setNotice(
-        `Encomendas atualizadas (XLS): ${r.count} documentos de ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}, total ${eur(r.totalNet, 2)} sem IVA.`
+        `${r.kind === "FATURACAO" ? "Faturas" : "Encomendas"} atualizadas (XLS): ${r.count} documentos de ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}, total ${eur(r.totalNet, 2)} sem IVA.`
       );
       load();
     } catch (err) {
@@ -212,7 +212,7 @@ export function ObjetivosPage() {
                 Importar encomendas (PDF)
               </button>
               <button className="btn secondary" onClick={() => { setNotice(null); fileRefXls.current?.click(); }} disabled={importingXls}>
-                {importingXls ? "A importar…" : "Importar encomendas (XLS)"}
+                {importingXls ? "A importar…" : "Importar relatório (XLS)"}
               </button>
               <button className="btn" onClick={() => setShowTargets(true)}>
                 Definir objetivos

@@ -557,16 +557,26 @@ type Atividade = {
     id: string; externalId: string; status: ServiceOrderStatus; createdAt: string; deadlineAt: string | null; overdue: boolean;
     product: { name: string } | null; priority: string | null; priorityLabel: string | null; priorityColor: string | null;
   }[];
-  encomendasPendentes: {
-    available: boolean; nota: string | null;
-    items: { docType: string; docNumber: string; date: string; net: number; status: string | null; artigos: { name: string; quantity: number | null; unit: string | null }[] }[];
-  };
   faturas: DocRow[];
   encomendasHistoricas: DocRow[];
   orcamentos: { id: string; num: string | null; date: string | null; estado: string | null; base: number | null; total: number | null }[];
   orcamentosNota: string | null;
 };
-type Valores = { meses: number; mensal: { mes: string; net: number }[]; total: number; anterior: number; variacao: number | null; encomendasPendentesValor: number | null };
+type OrdersSummary = {
+  pendingCount: number; pendingOnlyCount: number; partialCount: number; pendingValue: number; partialPendingValue: number;
+  validationCount: number; validationValue: number; deliveredCount: number; cancelledCount: number; unlinkedCreditNotes: number;
+};
+type Valores = { meses: number; mensal: { mes: string; net: number }[]; total: number; anterior: number; variacao: number | null; encomendasPendentes: OrdersSummary };
+type OrderInvoice = { docType: string; docNumber: string; date: string; net: number; method: string; methodLabel: string; value: number; decidedBy: string | null };
+type Order = {
+  docType: string; docNumber: string; date: string; status: "PENDENTE" | "PARCIAL" | "FATURADA" | "ANULADA"; statusLabel: string;
+  total: number; invoicedValue: number; pendingValue: number; quantity: number | null; invoicedQty: number | null; pendingQty: number | null;
+  hasLines: boolean;
+  lines: { lineNo: number; articleRef: string | null; articleName: string; unit: string | null; net: number; cancelled: boolean; quantity: number | null; invoicedQty: number | null; pendingQty: number | null }[];
+  invoices: OrderInvoice[]; suggestions: OrderInvoice[]; validation: string[];
+  source: { filename: string | null; importedAt: string | null } | null;
+};
+type Encomendas = { orders: Order[]; summary: OrdersSummary };
 type Nota = { id: string; authorId: string | null; authorName: string; content: string; pinned: boolean; createdAt: string; updatedAt: string };
 type Material = {
   available: boolean;
@@ -575,6 +585,8 @@ type Material = {
     articleKey: string; articleName: string; status: string; statusLabel: string; reason?: string;
     habitualQuantity: number | null; habitualIntervalDays: number | null; lastPurchaseAt: string | null;
     lastQuantity: number | null; nextExpectedAt: string | null; daysLate: number;
+    articleRef?: string | null; orderedQty?: number; invoicedQty?: number; pendingQty?: number;
+    orderedValue?: number; invoicedValue?: number; purchaseCount?: number; origin?: "SO_ENCOMENDADO" | "SO_FATURADO" | "ENCOMENDADO_FATURADO";
   }[];
 };
 
@@ -651,30 +663,168 @@ function DocTable({ rows, empty }: { rows: DocRow[]; empty: string }) {
   );
 }
 
+const ORDER_COLOR: Record<Order["status"], string> = { PENDENTE: "#fef3c7", PARCIAL: "#dbeafe", FATURADA: "#dcfce7", ANULADA: "#e5e7eb" };
+const qty = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("pt-PT", { maximumFractionDigits: 3 }));
+type OrderTab = "pendentes" | "entregues" | "anuladas" | "todas";
+
+/**
+ * Encomendas do cliente (2026-12-14): documentos de encomendas importados em
+ * Objetivos, cruzados no backend com as faturas. Pendentes por omissão; as
+ * entregues e anuladas ficam no histórico (nada é apagado).
+ */
+function ClientOrders({ client }: { client: Client }) {
+  const [reload, setReload] = useState(0);
+  const { data, error } = useClientData<Encomendas>(client.id, `/clients/comercial/${client.id}/encomendas`, reload);
+  const [tab, setTab] = useState<OrderTab>("pendentes");
+  const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setTab("pendentes"); setOpen(null); setAll(false); setErr(null); }, [client.id]);
+
+  async function decide(o: Order, i: OrderInvoice, decision: "CONFIRMADA" | "REJEITADA" | null) {
+    setBusy(true); setErr(null);
+    try {
+      await api.post(`/clients/comercial/${client.id}/encomendas/correspondencia`, {
+        orderDocType: o.docType, orderDocNumber: o.docNumber, invoiceDocType: i.docType, invoiceDocNumber: i.docNumber, decision,
+      });
+      setReload((r) => r + 1);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Erro."); } finally { setBusy(false); }
+  }
+
+  const orders = data?.orders ?? [];
+  const inTab = (o: Order) =>
+    tab === "todas" || (tab === "pendentes" ? o.status === "PENDENTE" || o.status === "PARCIAL" : tab === "entregues" ? o.status === "FATURADA" : o.status === "ANULADA");
+  const rows = orders.filter(inTab);
+  const shown = all ? rows : rows.slice(0, 15);
+  // colunas de quantidades só quando há linhas de artigos (documentos só com totais não as têm)
+  const withQty = rows.some((o) => o.quantity != null);
+  const count = (t: OrderTab) => orders.filter((o) => t === "todas" || (t === "pendentes" ? o.status === "PENDENTE" || o.status === "PARCIAL" : t === "entregues" ? o.status === "FATURADA" : o.status === "ANULADA")).length;
+  const tabs: [OrderTab, string][] = [["pendentes", "Pendentes"], ["entregues", "Entregues"], ["anuladas", "Anuladas"], ["todas", "Todas"]];
+
+  return (
+    <Section title="Encomendas pendentes" count={data ? data.summary.pendingCount : undefined}>
+      {(error || err) && <div className="alert alert-error">{error || err}</div>}
+      {!data ? <Empty>A carregar…</Empty> : orders.length === 0 ? <Empty>Sem encomendas importadas em Objetivos para este cliente.</Empty> : (
+        <>
+          <div style={{ display: "flex", gap: 4, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {tabs.map(([k, label]) => (
+              <button key={k} className={`btn${tab === k ? " btn-primary" : ""}`} style={{ fontSize: 12, padding: "2px 8px" }} onClick={() => { setTab(k); setOpen(null); setAll(false); }}>
+                {label} ({count(k)})
+              </button>
+            ))}
+            {data.summary.validationCount > 0 && (
+              <span style={{ fontSize: 12, color: "#92400e", marginLeft: "auto" }} title="Encomendas pendentes sem fatura correspondente fiável">⚠ {data.summary.validationCount} a validar</span>
+            )}
+          </div>
+          {!withQty && rows.length > 0 && <div style={{ fontSize: 11, color: "var(--color-muted)", marginBottom: 6 }}>Documentos importados só com totais: sem artigos nem quantidades.</div>}
+          {rows.length === 0 ? <Empty>{tab === "pendentes" ? "Sem encomendas pendentes." : "Sem encomendas."}</Empty> : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="table" style={{ fontSize: 12 }}>
+                <thead>
+                  <tr>
+                    <th>Encomenda</th><th>Data</th>
+                    {withQty && <><th>Artigos</th><th style={{ textAlign: "right" }}>Qtd. enc.</th><th style={{ textAlign: "right" }}>Qtd. fat.</th><th style={{ textAlign: "right" }}>Qtd. pend.</th></>}
+                    <th style={{ textAlign: "right" }}>Valor total</th><th style={{ textAlign: "right" }}>Valor pend.</th><th>Estado</th><th>Fatura</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((o) => {
+                    const k = `${o.docType}|${o.docNumber}`;
+                    const live = o.lines.filter((l) => !l.cancelled);
+                    return (
+                      <React.Fragment key={k}>
+                        <tr style={{ cursor: "pointer" }} onClick={() => setOpen(open === k ? null : k)} title="Ver artigos e documentos">
+                          <td style={{ whiteSpace: "nowrap" }}>{open === k ? "▾" : "▸"} {o.docNumber}{o.validation.length > 0 && <span title={o.validation.join("\n")} style={{ color: "#b45309" }}> ⚠</span>}</td>
+                          <td>{dt(o.date)}</td>
+                          {withQty && <>
+                            <td>{!o.hasLines ? <span style={{ color: "var(--color-muted)" }}>só totais</span> : `${(live.length || o.lines.length)} artigo${(live.length || o.lines.length) === 1 ? "" : "s"}`}</td>
+                            <td style={{ textAlign: "right" }}>{qty(o.quantity)}</td>
+                            <td style={{ textAlign: "right" }}>{qty(o.invoicedQty)}</td>
+                            <td style={{ textAlign: "right" }}>{qty(o.pendingQty)}</td>
+                          </>}
+                          <td style={{ textAlign: "right" }}>{eur(o.total)}</td>
+                          <td style={{ textAlign: "right", fontWeight: o.pendingValue > 0 ? 600 : undefined }}>{eur(o.pendingValue)}</td>
+                          <td><Badge color={ORDER_COLOR[o.status]}>{o.statusLabel}</Badge></td>
+                          <td style={{ whiteSpace: "nowrap" }}>{o.invoices.length ? o.invoices.map((i) => i.docNumber).join(", ") : o.suggestions.length ? <span style={{ color: "#b45309" }}>sugestão</span> : "—"}</td>
+                        </tr>
+                        {open === k && (
+                          <tr>
+                            <td colSpan={withQty ? 10 : 6} style={{ whiteSpace: "normal", background: "var(--color-surface-2, #f9fafb)" }}>
+                              <OrderDetail o={o} busy={busy} onDecide={(i, d) => decide(o, i, d)} />
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {rows.length > 15 && (
+                <button className="btn" style={{ fontSize: 12, marginTop: 6 }} onClick={() => setAll(!all)}>
+                  {all ? "Mostrar menos" : `Ver todas (${rows.length})`}
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function OrderDetail({ o, busy, onDecide }: { o: Order; busy: boolean; onDecide: (i: OrderInvoice, d: "CONFIRMADA" | "REJEITADA" | null) => void }) {
+  const small = { fontSize: 11, padding: "1px 6px" };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "4px 0" }}>
+      {o.validation.map((v, n) => <div key={n} className="alert" style={{ fontSize: 12, margin: 0 }}>⚠ {v}</div>)}
+      {o.hasLines ? (
+        <table className="table" style={{ fontSize: 12, margin: 0 }}>
+          <thead><tr><th>Ref.</th><th>Artigo</th><th style={{ textAlign: "right" }}>Encomendada</th><th style={{ textAlign: "right" }}>Faturada</th><th style={{ textAlign: "right" }}>Pendente</th><th style={{ textAlign: "right" }}>Líquido</th></tr></thead>
+          <tbody>
+            {o.lines.map((l) => (
+              <tr key={l.lineNo} style={{ textDecoration: l.cancelled ? "line-through" : undefined, color: l.cancelled ? "var(--color-muted)" : undefined }}>
+                <td>{l.articleRef ?? "—"}</td><td>{l.articleName}</td>
+                <td style={{ textAlign: "right" }}>{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
+                <td style={{ textAlign: "right" }}>{qty(l.invoicedQty)}</td>
+                <td style={{ textAlign: "right" }}>{qty(l.pendingQty)}</td>
+                <td style={{ textAlign: "right" }}>{eur(l.net)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <Empty>Documento importado só com totais (sem linhas de artigos). Para ver os artigos, importar em Objetivos o relatório de linhas deste período.</Empty>}
+      <div style={{ fontSize: 12 }}>
+        <b>Faturas associadas</b>
+        {o.invoices.length === 0 && o.suggestions.length === 0 && <div style={{ color: "var(--color-muted)" }}>Nenhuma fatura correspondente identificada.</div>}
+        {o.invoices.map((i) => (
+          <div key={`f${i.docType}${i.docNumber}`} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
+            <span style={{ flex: 1 }}>{i.docType} {i.docNumber} · {dt(i.date)} · {eur(i.net)} — {i.methodLabel}{i.decidedBy ? ` (${i.decidedBy})` : ""}{i.value !== i.net ? ` · atribuído ${eur(i.value)}` : ""}</span>
+            {i.method === "CONFIRMADA"
+              ? <button className="btn" style={small} disabled={busy} onClick={() => onDecide(i, null)}>Desfazer</button>
+              : <button className="btn" style={small} disabled={busy} onClick={() => confirm(`Esta encomenda não corresponde à ${i.docType} ${i.docNumber}?`) && onDecide(i, "REJEITADA")}>Não corresponde</button>}
+          </div>
+        ))}
+        {o.suggestions.map((i) => (
+          <div key={`s${i.docType}${i.docNumber}`} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4, color: "#92400e" }}>
+            <span style={{ flex: 1 }}>Possível: {i.docType} {i.docNumber} · {dt(i.date)} · {eur(i.net)}</span>
+            <button className="btn btn-primary" style={small} disabled={busy} onClick={() => onDecide(i, "CONFIRMADA")}>Confirmar</button>
+            <button className="btn" style={small} disabled={busy} onClick={() => onDecide(i, "REJEITADA")}>Rejeitar</button>
+          </div>
+        ))}
+      </div>
+      {o.source && <div style={{ fontSize: 11, color: "var(--color-muted)" }}>Origem: {o.source.filename ?? "importação"}{o.source.importedAt ? `, importado em ${new Date(o.source.importedAt).toLocaleString("pt-PT")}` : ""}</div>}
+    </div>
+  );
+}
+
 function ClientActivityPanel({ client }: { client: Client }) {
   const { data, error } = useClientData<Atividade>(client.id, `/clients/comercial/${client.id}/atividade`);
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) return <div className="card"><Empty>A carregar documentos…</Empty></div>;
   return (
     <>
-      <Section title="Encomendas pendentes" count={data.encomendasPendentes.available ? data.encomendasPendentes.items.length : undefined}>
-        {!data.encomendasPendentes.available ? <Empty>{data.encomendasPendentes.nota}</Empty> : data.encomendasPendentes.items.length === 0 ? <Empty>Sem encomendas pendentes.</Empty> : (
-          <table className="table" style={{ fontSize: 13 }}>
-            <thead><tr><th>Encomenda</th><th>Data</th><th>Artigos</th><th style={{ textAlign: "right" }}>Líquido</th><th>Estado</th></tr></thead>
-            <tbody>
-              {data.encomendasPendentes.items.map((e) => (
-                <tr key={`${e.docType}|${e.docNumber}`}>
-                  <td>{e.docType} {e.docNumber}</td>
-                  <td>{dt(e.date)}</td>
-                  <td style={{ fontSize: 12 }}>{e.artigos.map((a) => `${a.name}${a.quantity != null ? ` × ${a.quantity}${a.unit ? ` ${a.unit}` : ""}` : ""}`).join("; ")}</td>
-                  <td style={{ textAlign: "right" }}>{eur(e.net)}</td>
-                  <td>{e.status ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Section>
+      <ClientOrders client={client} />
       <Section title="O.S. pendentes" count={data.osPendentes.length}>
         {data.osPendentes.length === 0 ? <Empty>Sem ordens de serviço pendentes.</Empty> : (
           <div style={{ overflowX: "auto" }}>
@@ -784,6 +934,11 @@ function ClientValuesChart({ client }: { client: Client }) {
             <Detail label="Período anterior" value={eur(data.anterior)} />
             <Detail label="Variação" value={data.variacao == null ? "—" : `${data.variacao > 0 ? "+" : ""}${data.variacao.toLocaleString("pt-PT")} %`} />
           </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 10 }}>
+            <Detail label="Encomendas pendentes (valor)" value={eur(data.encomendasPendentes.pendingValue)} />
+            <Detail label="Parciais por entregar" value={eur(data.encomendasPendentes.partialPendingValue)} />
+            <Detail label="Nº encomendas pendentes" value={String(data.encomendasPendentes.pendingCount)} />
+          </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 90 }}>
             {data.mensal.map((m) => {
               const pct = (Math.abs(m.net) / max) * 100;
@@ -797,7 +952,8 @@ function ClientValuesChart({ client }: { client: Client }) {
             })}
           </div>
           <div style={{ fontSize: 11, color: "var(--color-muted)", marginTop: 6 }}>
-            Inclui notas de crédito (valor negativo). Valor das encomendas pendentes: {data.encomendasPendentesValor == null ? "indisponível (as OS não têm valor)" : eur(data.encomendasPendentesValor)}.
+            Faturado: inclui notas de crédito (valor negativo). Pendentes: encomendas importadas em Objetivos ainda não faturadas (não as OS), sem IVA, separadas do faturado.
+            {data.encomendasPendentes.validationCount > 0 && ` Inclui ${eur(data.encomendasPendentes.validationValue)} em ${data.encomendasPendentes.validationCount} encomenda(s) a validar.`}
           </div>
         </>
       )}
@@ -818,16 +974,22 @@ function MaterialRegular({ mat }: { mat: ReturnType<typeof useMaterial> }) {
       ) : data.items.length === 0 ? <Empty>Sem compras de artigos nos últimos 12 meses.</Empty> : (
         <div style={{ overflowX: "auto" }}>
           <table className="table" style={{ fontSize: 12 }}>
-            <thead><tr><th>Artigo</th><th>Habitual</th><th>Última</th><th>Prevista</th><th>Atraso</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Ref.</th><th>Artigo</th><th style={{ textAlign: "right" }}>Encomendado</th><th style={{ textAlign: "right" }}>Faturado</th><th>Frequência</th><th>Última</th><th style={{ textAlign: "right" }}>Valor acumulado</th><th>Estado</th></tr></thead>
             <tbody>
               {data.items.map((i) => (
                 <tr key={i.articleKey} title={i.reason}>
-                  <td>{i.articleName}</td>
-                  <td>{i.habitualQuantity ?? "—"}{i.habitualIntervalDays != null && ` / ${i.habitualIntervalDays} d`}</td>
-                  <td>{dt(i.lastPurchaseAt)}{i.lastQuantity != null && ` (${i.lastQuantity})`}</td>
-                  <td>{dt(i.nextExpectedAt)}</td>
-                  <td>{i.daysLate ? `${i.daysLate} d` : "—"}</td>
-                  <td><Badge color={MAT_COLOR[i.status]}>{i.statusLabel}</Badge></td>
+                  <td>{i.articleRef ?? "—"}</td>
+                  <td>
+                    {i.articleName}
+                    {i.origin === "SO_ENCOMENDADO" && <span style={{ fontSize: 10, color: "#92400e" }}> · só encomendado</span>}
+                    {i.origin === "SO_FATURADO" && <span style={{ fontSize: 10, color: "var(--color-muted)" }}> · só faturado</span>}
+                  </td>
+                  <td style={{ textAlign: "right" }}>{qty(i.orderedQty)}</td>
+                  <td style={{ textAlign: "right" }}>{qty(i.invoicedQty)}</td>
+                  <td>{i.purchaseCount != null ? `${i.purchaseCount}×` : ""}{i.habitualIntervalDays != null ? ` / ${i.habitualIntervalDays} d` : ""}</td>
+                  <td>{dt(i.lastPurchaseAt)}</td>
+                  <td style={{ textAlign: "right" }} title={`Encomendado ${eur(i.orderedValue)} · faturado ${eur(i.invoicedValue)}`}>{eur(i.invoicedValue ? i.invoicedValue : i.orderedValue)}</td>
+                  <td><Badge color={MAT_COLOR[i.status]}>{i.statusLabel}</Badge>{i.daysLate ? <span style={{ fontSize: 11 }}> {i.daysLate} d</span> : null}</td>
                 </tr>
               ))}
             </tbody>

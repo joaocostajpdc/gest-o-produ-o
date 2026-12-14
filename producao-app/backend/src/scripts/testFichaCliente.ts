@@ -168,7 +168,7 @@ async function apiTests() {
       assert.deepEqual(r.body.osPendentes.map((o: any) => o.status), ["SUSPENSA", "EM_PRODUCAO"]);
       assert.equal(r.body.osPendentes[0].overdue, true);
       assert.equal(r.body.osPendentes[0].priority, "PRAZO_ULTRAPASSADO");
-      assert.equal(r.body.encomendasPendentes.available, false);
+      assert.equal(r.body.encomendasPendentes, undefined); // passou para /encomendas (2026-12-14)
       assert.equal(r.body.faturas.length, 2);
       assert.deepEqual(r.body.orcamentos.map((o: any) => [o.num, o.base]), [["ORC 1", 250]]);
     });
@@ -295,7 +295,8 @@ async function apiTests() {
       assert.equal(map.docs.some((x) => x.docNumber === "2026/9"), false); // encomenda anulada fora dos totais
       await importSalesMap("ENCOMENDAS", map, "t.xls");
       await importSalesMap("ENCOMENDAS", parseSalesMapXls(xls(rows)), "t.xls"); // reimportação
-      assert.equal(await prisma.salesDocumentLine.count(), 6); // as linhas da anulada não ficam guardadas
+      assert.equal(await prisma.salesDocumentLine.count(), 7); // a linha da anulada fica guardada, marcada (2026-12-14)
+      assert.equal(await prisma.salesDocumentLine.count({ where: { cancelled: true } }), 1);
       const doc5 = await prisma.salesDocument.findFirst({ where: { docNumber: "2026/5" } });
       assert.equal(doc5?.net, 30); // total do documento igual ao de antes (soma das linhas)
       const l = await prisma.salesDocumentLine.findFirst({ where: { docNumber: "2026/1" } });

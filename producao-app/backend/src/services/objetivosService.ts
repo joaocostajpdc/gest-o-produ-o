@@ -47,6 +47,8 @@ export interface ParsedLine {
   unitPrice: number | null;
   net: number;
   status: string | null;
+  /** Documento de origem (ex.: encomenda indicada numa linha de fatura), quando o relatório o traz. */
+  sourceRef?: string | null;
 }
 
 export interface ParsedMap {
@@ -199,6 +201,7 @@ const LINE_COLS: { key: string; re: RegExp }[] = [
   { key: "qtd", re: /^(Qtd\.?|Quant\.?|Quantidade)$/i },
   { key: "uni", re: /^(Uni\.?|Unid\.?|Unidade)$/i },
   { key: "preco", re: /^Pre[cç]o/i },
+  { key: "origem", re: /^(Doc\.?\s*)?Origem$|^Doc(umento)?\.?\s*(de\s*)?origem$|^Encomenda$/i },
 ];
 
 function parseOrderLinesPages(pages: Item[][]): ParsedMap {
@@ -253,6 +256,7 @@ function parseOrderLinesPages(pages: Item[][]): ParsedMap {
           unitPrice: Number.isNaN(price) ? null : price,
           net,
           status: colX.estado != null ? cell("estado").join(" ").trim() || null : null,
+          sourceRef: colX.origem != null ? cell("origem").join(" ").replace(/\s+/g, " ").trim() || null : null,
         });
       }
       if (colX.estado != null && isCancelledStatus(cell("estado").join(" "))) return; // anulada: fora dos totais
@@ -334,6 +338,8 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
   const colUni = col(/^(Uni\.?|Unid\.?|Unidade)$/i);
   const colPreco = col(/^Pre[cç]o\s*L[ií]quido$/i);
   const colEstado = col(/^Estado$/i);
+  // Documento de origem nas linhas de faturas (nº da encomenda), quando existe.
+  const colOrigem = col(/^(Doc\.?\s*)?Origem$|^Doc(umento)?\.?\s*(de\s*)?origem$|^Encomenda$/i);
   const lines: ParsedLine[] = [];
   const lineCount = new Map<string, number>();
 
@@ -371,6 +377,8 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
       total = total / 100;
     }
     total = round2(total);
+    // notas de crédito contam a menos (mesma regra do mapa de totais)
+    if (isCredit(docType) && total > 0) total = -total;
 
     // Cliente "(18) Nome": código entre parênteses (como no PDF de linhas).
     // Quando "Cod." vem imediatamente antes de "Artigo", é o código do artigo.
@@ -397,6 +405,7 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
         unitPrice: Number.isNaN(price) ? null : price,
         net: total,
         status: colEstado >= 0 ? (cells[colEstado] ?? "").trim() || null : null,
+        sourceRef: colOrigem >= 0 ? (cells[colOrigem] ?? "").trim() || null : null,
       });
     }
     if (colEstado >= 0 && isCancelledStatus(cells[colEstado])) continue; // anulada: fora dos totais
@@ -421,8 +430,16 @@ export function parseSalesMapXls(buffer: Buffer): ParsedMap {
   }
 
   const docs = [...byDoc.values()].sort((a, b) => a.date.localeCompare(b.date) || a.docNumber.localeCompare(b.docNumber, "pt", { numeric: true }));
-  if (!docs.length) throw new Error("Não encontrei encomendas no ficheiro XLS. Verifica se é o relatório de encomendas do Goldylocks.");
-  return { title: "Relatório de encomendas cliente (XLS)", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null, lines };
+  if (!docs.length) throw new Error("Não encontrei documentos no ficheiro XLS. Verifica se é o relatório de encomendas ou de faturas do Goldylocks.");
+  return { title: "Relatório de documentos (XLS)", documentFilter: null, from: null, to: null, docs, reportedTotalNet: null, lines };
+}
+
+/** Encomendas ou faturação, pelos tipos de documento do mapa (null se não for claro). */
+export function detectKind(map: ParsedMap): SalesKind | null {
+  const types = map.docs.map((d) => d.docType.toLowerCase());
+  const enc = types.filter((t) => t.includes("encomenda")).length;
+  const fat = types.filter((t) => /fatura|cr[eé]dito/.test(t)).length;
+  return enc > fat ? "ENCOMENDAS" : fat > 0 ? "FATURACAO" : null;
 }
 
 /** Lê qualquer um dos dois mapas do Goldylocks (totais por dia, ou relatório de linhas). */
@@ -430,10 +447,7 @@ export async function parseSalesMapPdf(buffer: Buffer): Promise<ParsedMap & { de
   const text = await pdfText(buffer);
   let map = parseSalesMapText(text);
   if (!map.docs.length) map = parseOrderLinesPages(await pdfItems(buffer));
-  const types = map.docs.map((d) => d.docType.toLowerCase());
-  const enc = types.filter((t) => t.includes("encomenda")).length;
-  const fat = types.filter((t) => /fatura|cr[eé]dito/.test(t)).length;
-  const detectedKind: SalesKind | null = enc > fat ? "ENCOMENDAS" : fat > 0 ? "FATURACAO" : null;
+  const detectedKind = detectKind(map);
   return { ...map, detectedKind };
 }
 
@@ -492,14 +506,18 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
     // período/documentos, como os documentos. Não mexem nos totais.
     if (map.lines) {
       const docKeys = new Set(rows.map((d) => `${d.docType}|${d.docNumber}`));
-      const lines = map.lines.filter((l) => docKeys.has(`${l.docType}|${l.docNumber}`));
+      // Linhas anuladas também ficam guardadas (marcadas cancelled), para a
+      // ficha de cliente mostrar a encomenda como Anulada (2026-12-14). Não
+      // entram nos totais: os totais vêm só de sales_documents.
+      const isCancelledLine = (l: ParsedLine) => isCancelledStatus(l.status) || /anulad/i.test(l.docType);
+      const lines = map.lines.filter((l) => docKeys.has(`${l.docType}|${l.docNumber}`) || isCancelledLine(l));
+      const lineDocs = [...new Map(lines.map((l) => [`${l.docType}|${l.docNumber}`, { docType: l.docType, docNumber: l.docNumber }])).values()];
       await tx.salesDocumentLine.deleteMany({
         where: { kind, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
       });
-      if (rows.length) {
-        await tx.salesDocumentLine.deleteMany({
-          where: { kind, OR: rows.map((d) => ({ docType: d.docType, docNumber: d.docNumber })) },
-        });
+      const replaced = [...rows.map((d) => ({ docType: d.docType, docNumber: d.docNumber })), ...lineDocs];
+      if (replaced.length) {
+        await tx.salesDocumentLine.deleteMany({ where: { kind, OR: replaced } });
       }
       await tx.salesDocumentLine.createMany({
         data: lines.map((l) => ({
@@ -516,6 +534,7 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
           unitPrice: l.unitPrice,
           net: l.net,
           status: l.status,
+          sourceRef: l.sourceRef ?? null,
           // Goldylocks: estado "A" = anulada (confirmado nos dados reais: só documentos inteiros, ao longo do ano)
           cancelled: isCancelledStatus(l.status) || /anulad/i.test(l.docType),
           importId: imp.id,

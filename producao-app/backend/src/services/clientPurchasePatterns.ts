@@ -192,7 +192,7 @@ export const isAlert = (s: PatternStatus) => s === "EM_ATRASO" || s === "ATRASO_
 // ---------------------------------------------------------------------------
 
 export type LinesSource =
-  | { available: true; lines: PurchaseLine[]; pendingByArticle: Record<string, number> }
+  | { available: true; kind: "ENCOMENDAS" | "FATURACAO"; lines: PurchaseLine[]; pendingByArticle: Record<string, number> }
   | { available: false; reason: string };
 
 export const NO_LINES_REASON =
@@ -209,7 +209,11 @@ const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").r
  * Linhas de encomendas com estado pendente contam também como encomenda
  * pendente do artigo.
  */
-export async function loadClientPurchaseLines(client: { id: string; externalId: string }, today = new Date()): Promise<LinesSource> {
+export async function loadClientPurchaseLines(
+  client: { id: string; externalId: string },
+  today = new Date(),
+  keyOf?: (l: { articleRef: string | null; articleName: string }) => string
+): Promise<LinesSource> {
   const from = new Date(today);
   from.setUTCMonth(from.getUTCMonth() - PATTERN_CONFIG.windowMonths);
   const rows = await prisma.salesDocumentLine.findMany({
@@ -232,7 +236,9 @@ export async function loadClientPurchaseLines(client: { id: string; externalId: 
   const pendingByArticle: Record<string, number> = {};
   for (const r of rows) {
     if (r.kind !== kind) continue;
-    const articleKey = !r.articleRef
+    const articleKey = keyOf
+      ? keyOf(r)
+      : !r.articleRef
       ? `nome:${norm(r.articleName)}`
       : (namesByRef.get(r.articleRef)?.size ?? 0) > 1
         ? `ref:${r.articleRef}|${norm(r.articleName)}`
@@ -242,7 +248,7 @@ export async function loadClientPurchaseLines(client: { id: string; externalId: 
       pendingByArticle[articleKey] = (pendingByArticle[articleKey] ?? 0) + (r.quantity as number);
     }
   }
-  return { available: true, lines, pendingByArticle };
+  return { available: true, kind, lines, pendingByArticle };
 }
 
 /**

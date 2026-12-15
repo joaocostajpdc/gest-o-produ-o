@@ -13,6 +13,7 @@ import {
   loadClientPurchaseLines,
   syncOpportunities,
 } from "../services/clientPurchasePatterns";
+import { getClientOrders } from "../services/clientOrdersService";
 
 // ============================================================================
 // Clientes (importados do Goldylocks via sincronização).
@@ -461,7 +462,7 @@ clientsRouter.get(
     const client = await scopedClient(req.user, req.params.id);
     if (!client) return res.status(404).json(NOT_FOUND);
 
-    const [pendingOS, faturas, encomendas, pendingLines] = await Promise.all([
+    const [pendingOS, faturas, encomendas] = await Promise.all([
       prisma.serviceOrder.findMany({
         where: { clientId: client.id, status: { in: [...PENDING_OS] } },
         select: {
@@ -480,12 +481,6 @@ clientsRouter.get(
         orderBy: { date: "desc" },
         take: 50,
         select: { id: true, docType: true, docNumber: true, date: true, net: true, total: true },
-      }),
-      // Encomendas pendentes: linhas de encomendas importadas com estado pendente.
-      prisma.salesDocumentLine.findMany({
-        where: { kind: "ENCOMENDAS", clientCode: client.externalId, cancelled: false },
-        orderBy: [{ date: "desc" }, { lineNo: "asc" }],
-        take: 2000,
       }),
     ]);
 
@@ -508,17 +503,6 @@ clientsRouter.get(
           (a.deadlineAt?.getTime() ?? Infinity) - (b.deadlineAt?.getTime() ?? Infinity) ||
           a.createdAt.getTime() - b.createdAt.getTime()
       );
-
-    const PENDING_LINE = /pendente|em aberto|por (satisfazer|entregar|faturar)/i;
-    const byDoc = new Map<string, { docType: string; docNumber: string; date: Date; net: number; status: string | null; artigos: { name: string; quantity: number | null; unit: string | null }[] }>();
-    for (const l of pendingLines) {
-      if (!PENDING_LINE.test(l.status ?? "")) continue;
-      const k = `${l.docType}|${l.docNumber}`;
-      let d = byDoc.get(k);
-      if (!d) byDoc.set(k, (d = { docType: l.docType, docNumber: l.docNumber, date: l.date, net: 0, status: l.status, artigos: [] }));
-      d.net = Math.round((d.net + l.net) * 100) / 100;
-      d.artigos.push({ name: l.articleName, quantity: l.quantity, unit: l.unit });
-    }
 
     // Orçamentos: pelo NIF, só quando identifica um único cliente.
     let orcamentos: { id: string; num: string | null; date: string | null; estado: string | null; base: number | null; total: number | null }[] = [];
@@ -548,11 +532,7 @@ clientsRouter.get(
     res.json({
       clientId: client.id,
       osPendentes,
-      encomendasPendentes: {
-        available: pendingLines.length > 0,
-        items: [...byDoc.values()],
-        nota: pendingLines.length ? null : "Sem linhas de encomendas importadas para este cliente (importar o relatório de encomendas em Objetivos).",
-      },
+      // Encomendas pendentes: ver GET /comercial/:id/encomendas (2026-12-14).
       faturas,
       encomendasHistoricas: encomendas,
       orcamentos,
@@ -597,9 +577,60 @@ clientsRouter.get(
       total: r2(total),
       anterior: r2(anterior),
       variacao: anterior !== 0 ? r2(((total - anterior) / Math.abs(anterior)) * 100) : null,
-      // As OS não têm valor monetário local.
-      encomendasPendentesValor: null,
+      // Encomendas pendentes: documentos de encomendas importados em Objetivos
+      // (não as OS), separados do faturado. Ver clientOrdersService.
+      encomendasPendentes: (await getClientOrders(client)).summary,
     });
+  })
+);
+
+// Encomendas do cliente (2026-12-14) -----------------------------------------
+// Estado de cada encomenda importada em Objetivos, cruzada com as faturas.
+clientsRouter.get(
+  "/comercial/:id/encomendas",
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const r = await getClientOrders(client);
+    res.json({ orders: r.orders, summary: r.summary });
+  })
+);
+
+// Confirmar / rejeitar (ou desfazer) a correspondência encomenda ↔ fatura.
+clientsRouter.post(
+  "/comercial/:id/encomendas/correspondencia",
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 100) : null);
+    const order = { docType: str(b.orderDocType), docNumber: str(b.orderDocNumber) };
+    const invoice = { docType: str(b.invoiceDocType), docNumber: str(b.invoiceDocNumber) };
+    const decision = b.decision === "CONFIRMADA" || b.decision === "REJEITADA" ? b.decision : b.decision === null ? null : undefined;
+    if (!order.docType || !order.docNumber || !invoice.docType || !invoice.docNumber || decision === undefined) {
+      return res.status(400).json({ error: "Pedido inválido." });
+    }
+    // os dois documentos têm de ser deste cliente
+    const r = await getClientOrders(client);
+    const hasOrder = r.orders.some((o) => o.docType === order.docType && o.docNumber === order.docNumber);
+    const hasInvoice = r.invoices.some((i) => i.docType === invoice.docType && i.docNumber === invoice.docNumber);
+    if (!hasOrder || !hasInvoice) return res.status(404).json({ error: "Documento não encontrado neste cliente." });
+    const key = {
+      orderDocType_orderDocNumber_invoiceDocType_invoiceDocNumber: {
+        orderDocType: order.docType, orderDocNumber: order.docNumber, invoiceDocType: invoice.docType, invoiceDocNumber: invoice.docNumber,
+      },
+    };
+    if (decision === null) await prisma.salesOrderMatch.deleteMany({ where: key.orderDocType_orderDocNumber_invoiceDocType_invoiceDocNumber });
+    else {
+      const who = { userId: req.user!.id, userName: req.user!.name };
+      await prisma.salesOrderMatch.upsert({
+        where: key,
+        create: { ...key.orderDocType_orderDocNumber_invoiceDocType_invoiceDocNumber, clientCode: client.externalId, decision, ...who },
+        update: { decision, ...who },
+      });
+    }
+    const after = await getClientOrders(client);
+    res.json({ orders: after.orders, summary: after.summary });
   })
 );
 
@@ -680,10 +711,39 @@ clientsRouter.get(
   asyncHandler(async (req, res) => {
     const client = await scopedClient(req.user, req.params.id);
     if (!client) return res.status(404).json(NOT_FOUND);
-    const src = await loadClientPurchaseLines(client);
+    // 2026-12-14: linhas dos documentos de Objetivos (encomendas e faturas),
+    // com o encomendado separado do faturado e o pendente vindo do cruzamento
+    // encomendas ↔ faturas.
+    const orders = await getClientOrders(client);
+    const src = await loadClientPurchaseLines(client, new Date(), orders.articleKey);
     if (!src.available) return res.json({ available: false, limitation: src.reason, items: [] });
-    const items = analyzePurchasePatterns(src.lines, { pendingByArticle: src.pendingByArticle });
-    await syncOpportunities(client.id, items);
-    res.json({ available: true, items, alerts: items.filter((i) => isAlert(i.status)).length });
+    // Com as compras medidas pelas encomendas, a última encomenda já é a última
+    // compra; o "pendente" só conta quando as compras vêm das faturas.
+    const patterns = analyzePurchasePatterns(src.lines, { pendingByArticle: src.kind === "FATURACAO" ? orders.pendingByArticle : {} });
+    await syncOpportunities(client.id, patterns);
+    const byKey = new Map(patterns.map((p) => [p.articleKey, p]));
+    const r1 = (n: number) => Math.round(n * 1000) / 1000;
+    const items = [...orders.articleTotals.entries()]
+      .filter(([, a]) => a.ordered > 0 || a.invoiced > 0)
+      .map(([articleKey, a]) => {
+        const p = byKey.get(articleKey);
+        return {
+          ...(p ?? { status: "DADOS_INSUFICIENTES", statusLabel: "Dados insuficientes", habitualQuantity: null, habitualIntervalDays: null, lastQuantity: null, nextExpectedAt: null, daysLate: 0 }),
+          articleKey,
+          articleRef: a.ref,
+          articleName: a.name,
+          orderedQty: r1(a.ordered),
+          invoicedQty: r1(a.invoiced),
+          pendingQty: r1(orders.pendingByArticle[articleKey] ?? 0),
+          orderedValue: a.orderedValue,
+          invoicedValue: a.invoicedValue,
+          purchaseCount: a.dates.size,
+          lastPurchaseAt: p?.lastPurchaseAt ?? a.lastAt,
+          origin: a.invoiced <= 0 ? "SO_ENCOMENDADO" : a.ordered <= 0 ? "SO_FATURADO" : "ENCOMENDADO_FATURADO",
+        };
+      });
+    const order = ["ATRASO_SIGNIFICATIVO", "EM_ATRASO", "COMPRA_PROXIMA", "ENCOMENDA_PENDENTE", "REGULAR", "DADOS_INSUFICIENTES"];
+    items.sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status) || y.invoicedValue + y.orderedValue - (x.invoicedValue + x.orderedValue));
+    res.json({ available: true, items, alerts: patterns.filter((i) => isAlert(i.status)).length });
   })
 );

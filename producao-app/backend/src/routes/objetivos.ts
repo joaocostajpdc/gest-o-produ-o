@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { requireFeature } from "../config/featureReleases";
 import { asyncHandler } from "../utils/asyncHandler";
-import { getSummary, importSalesMap, listTargets, parseSalesMapPdf, parseSalesMapXls, setTarget } from "../services/objetivosService";
+import { detectKind, getSummary, importSalesMap, listTargets, parseSalesMapPdf, parseSalesMapXls, setTarget } from "../services/objetivosService";
 
 // ============================================================================
 // Objetivos de negócio (2026-10-30). Ver objetivosService.ts. Em teste:
@@ -91,7 +91,9 @@ objetivosRouter.post(
     try {
       const map = parseSalesMapXls(req.body);
       const filename = typeof req.query.filename === "string" ? req.query.filename.slice(0, 200) : null;
-      res.json(await importSalesMap("ENCOMENDAS", map, filename, req.user?.id));
+      // Relatório de encomendas ou de faturas (2026-12-14): o tipo vem dos documentos do ficheiro.
+      const kind = detectKind(map) ?? "ENCOMENDAS";
+      res.json({ kind, ...(await importSalesMap(kind, map, filename, req.user?.id)) });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Não foi possível importar o ficheiro XLS." });
     }

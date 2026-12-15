@@ -983,6 +983,9 @@ model SalesDocumentLine {
   net         Float
   status      String?
   cancelled   Boolean  @default(false)
+  // Documento de origem indicado na linha (ex.: nº da encomenda numa linha de
+  // fatura). Aditivo (2026-12-14); vazio nas linhas já importadas.
+  sourceRef   String?
   importId    String?
   createdAt   DateTime @default(now())
 
@@ -990,4 +993,26 @@ model SalesDocumentLine {
   @@index([clientCode, date])
   @@index([kind, date])
   @@map("sales_document_lines")
+}
+
+// Decisões manuais sobre a correspondência encomenda ↔ fatura (2026-12-14).
+// O estado das encomendas é calculado a partir de sales_documents e
+// sales_document_lines; aqui só fica o que um utilizador confirmou ou
+// rejeitou, pela chave dos documentos (sobrevive a reimportações).
+model SalesOrderMatch {
+  id               String   @id @default(cuid())
+  clientCode       String?
+  orderDocType     String
+  orderDocNumber   String
+  invoiceDocType   String
+  invoiceDocNumber String
+  decision         String // CONFIRMADA | REJEITADA
+  userId           String?
+  userName         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([orderDocType, orderDocNumber, invoiceDocType, invoiceDocNumber])
+  @@index([clientCode])
+  @@map("sales_order_matches")
 }

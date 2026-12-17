@@ -453,6 +453,18 @@ export async function parseSalesMapPdf(buffer: Buffer): Promise<ParsedMap & { de
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Filtro por documentos, agrupado por tipo (um IN por tipo em vez de um OR por documento). */
+function docsWhere(docs: { docType: string; docNumber: string }[]) {
+  const byType = new Map<string, Set<string>>();
+  for (const d of docs) byType.set(d.docType, (byType.get(d.docType) ?? new Set()).add(d.docNumber));
+  return [...byType.entries()].map(([docType, nums]) => ({ docType, docNumber: { in: [...nums] } }));
+}
+
+// Relatórios grandes (ex.: um ano de linhas de encomendas, 2026-12-17) levam
+// mais do que os 5 s por omissão do Prisma numa base remota: a transação
+// expirava e a importação falhava sem gravar nada.
+const IMPORT_TX = { maxWait: 10_000, timeout: 120_000 };
+
 /** Grava os documentos do mapa, substituindo os que já existiam nesse período. */
 export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: string | null, userId?: string) {
   if (!map.docs.length) throw new Error("Não encontrei documentos neste PDF. É o mapa \"Totais de vendas por dia\" do Goldylocks?");
@@ -484,9 +496,7 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
       seen.add(k);
       return true;
     });
-    await tx.salesDocument.deleteMany({
-      where: { kind, OR: rows.map((d) => ({ docType: d.docType, docNumber: d.docNumber })) },
-    });
+    if (rows.length) await tx.salesDocument.deleteMany({ where: { kind, OR: docsWhere(rows) } });
     await tx.salesDocument.createMany({
       data: rows.map((d) => ({
         kind,
@@ -517,7 +527,7 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
       });
       const replaced = [...rows.map((d) => ({ docType: d.docType, docNumber: d.docNumber })), ...lineDocs];
       if (replaced.length) {
-        await tx.salesDocumentLine.deleteMany({ where: { kind, OR: replaced } });
+        await tx.salesDocumentLine.deleteMany({ where: { kind, OR: docsWhere(replaced) } });
       }
       await tx.salesDocumentLine.createMany({
         data: lines.map((l) => ({
@@ -543,7 +553,7 @@ export async function importSalesMap(kind: SalesKind, map: ParsedMap, filename: 
       });
     }
     return { importId: imp.id, from, to, count: rows.length, totalNet, reportedTotalNet: map.reportedTotalNet };
-  });
+  }, IMPORT_TX);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { api } from "../api/client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { api, downloadBlob } from "../api/client";
 import { Client, ServiceOrderStatus } from "../types";
 import { Link } from "react-router-dom";
 import { PriorityBadge, StatusBadge } from "../components/Badges";
@@ -916,6 +916,112 @@ function ClientNotes({ client }: { client: Client }) {
   );
 }
 
+type ClientFile = { id: string; filename: string; mimeType: string; size: number; uploadedById: string | null; uploadedByName: string; createdAt: string };
+const CLIENT_FILE_MAX = 20 * 1024 * 1024;
+const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`);
+// Abrem num separador; HTML abre numa janela isolada; o resto é descarregado.
+const TAB_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"];
+
+function ClientFiles({ client }: { client: Client }) {
+  const { user } = useAuth();
+  const [reload, setReload] = useState(0);
+  const base = `/clients/comercial/${client.id}/documentos`;
+  const { data, error } = useClientData<ClientFile[]>(client.id, base, reload);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [html, setHtml] = useState<{ name: string; content: string } | null>(null);
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true); setErr(null);
+    try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : "Erro."); } finally { setBusy(false); }
+  }
+
+  const upload = (files: File[]) => run(async () => {
+    try {
+      for (const f of files) {
+        if (f.size > CLIENT_FILE_MAX) throw new Error(`"${f.name}" tem mais de 20 MB.`);
+        await api.postFile(`${base}?${new URLSearchParams({ name: f.name, type: f.type })}`, f, "application/octet-stream");
+      }
+    } finally {
+      setReload((r) => r + 1);
+    }
+  });
+
+  function open(f: ClientFile) {
+    // o separador tem de ser aberto no clique, antes do pedido, para não ser bloqueado
+    const tab = TAB_TYPES.includes(f.mimeType) ? window.open("", "_blank") : null;
+    run(async () => {
+      try {
+        const blob = await api.getBlob(`${base}/${f.id}`);
+        if (tab) {
+          const url = URL.createObjectURL(new Blob([blob], { type: f.mimeType }));
+          tab.location.href = url;
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        } else if (f.mimeType === "text/html") setHtml({ name: f.filename, content: await blob.text() });
+        else downloadBlob(blob, f.filename);
+      } catch (e) {
+        tab?.close();
+        throw e;
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (!html) return;
+    // Esc fecha primeiro o documento, não a ficha
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopImmediatePropagation(); setHtml(null); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [html]);
+
+  return (
+    <Section title="Ficha de abertura e documentos" count={data?.length}>
+      {(error || err) && <div className="alert alert-error">{error || err}</div>}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); const fs = [...e.dataTransfer.files]; if (fs.length && !busy) upload(fs); }}
+        style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", border: "1px dashed var(--color-border, #cbd5e1)", borderRadius: 6, padding: 8, marginBottom: 8, background: over ? "#eff6ff" : undefined }}
+      >
+        <input ref={input} type="file" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; if (fs.length) upload(fs); }} />
+        <button className="btn btn-primary" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Aguarde…" : "Anexar ficheiro"}</button>
+        <span style={{ fontSize: 12, color: "var(--color-muted)" }}>ou arraste para aqui (PDF, imagem, e-mail, Word… até 20 MB)</span>
+      </div>
+      {!data ? !error && <Empty>A carregar…</Empty> : data.length === 0 ? <Empty>Sem documentos anexados.</Empty> : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {data.map((f) => (
+            <div key={f.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", border: "1px solid var(--color-border, #e5e7eb)", borderRadius: 6, padding: "6px 8px" }}>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <div style={{ fontSize: 13, overflowWrap: "anywhere" }}>{f.filename}</div>
+                <div style={{ fontSize: 11, color: "var(--color-muted)" }}>{fileSize(f.size)} · {f.uploadedByName} · {new Date(f.createdAt).toLocaleString("pt-PT")}</div>
+              </div>
+              <button className="btn" style={{ fontSize: 11, padding: "1px 6px" }} disabled={busy} onClick={() => open(f)}>Abrir</button>
+              <button className="btn" style={{ fontSize: 11, padding: "1px 6px" }} disabled={busy} onClick={() => run(async () => downloadBlob(await api.getBlob(`${base}/${f.id}`), f.filename))}>Descarregar</button>
+              {(user?.role === "ADMINISTRADOR" || f.uploadedById === user?.id) && (
+                <button className="btn" style={{ fontSize: 11, padding: "1px 6px" }} disabled={busy} onClick={() => confirm(`Eliminar "${f.filename}"?`) && run(async () => { await api.delete(`${base}/${f.id}`); setReload((r) => r + 1); })}>Eliminar</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {html && (
+        <div role="dialog" aria-label={html.name} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.5)", padding: 16, display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", background: "#fff", padding: "8px 12px", borderRadius: "6px 6px 0 0" }}>
+            <strong style={{ flex: 1, fontSize: 13, overflowWrap: "anywhere" }}>{html.name}</strong>
+            <button className="btn" onClick={() => setHtml(null)}>Fechar documento</button>
+          </div>
+          {/* sandbox vazio: sem scripts nem acesso à sessão da app */}
+          <iframe title={html.name} sandbox="" srcDoc={html.content} style={{ flex: 1, border: 0, background: "#fff", borderRadius: "0 0 6px 6px" }} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function ClientValuesChart({ client }: { client: Client }) {
   const [meses, setMeses] = useState(12);
   const { data, error } = useClientData<Valores>(client.id, `/clients/comercial/${client.id}/valores?meses=${meses}`);
@@ -1054,6 +1160,9 @@ function ClientFicha({ client, onClose, onPrev, onNext, position }: {
           <Detail label="WhatsApp" value={client.whatsappactive ? "Sim" : "Não"} />
           <Detail label="OS totais" value={client._count?.serviceOrders?.toString()} />
         </div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <ClientFiles key={client.id} client={client} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, marginTop: 12, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>

@@ -1,4 +1,4 @@
-import { Request, Router } from "express";
+import express, { Request, Router } from "express";
 import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requireFeature } from "../config/featureReleases";
@@ -717,6 +717,79 @@ clientsRouter.delete(
     if (!note) return res.status(404).json({ error: "Nota não encontrada." });
     if (!canEditNote(req.user, note)) return res.status(403).json({ error: "Só o autor ou um administrador pode eliminar esta nota." });
     await prisma.clientNote.delete({ where: { id: note.id } });
+    res.status(204).end();
+  })
+);
+
+// Documentos do cliente (ex.: ficha de abertura) ------------------------------
+// O ficheiro vai em bruto no corpo do pedido (application/octet-stream); o nome
+// e o tipo vêm em ?name= e ?type=.
+const CLIENT_FILE_LIMIT = "20mb";
+const CLIENT_FILE_META = {
+  id: true, filename: true, mimeType: true, size: true, uploadedById: true, uploadedByName: true, createdAt: true,
+} as const;
+
+clientsRouter.get(
+  "/comercial/:id/documentos",
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    res.json(await prisma.clientFile.findMany({ where: { clientId: client.id }, orderBy: { createdAt: "desc" }, select: CLIENT_FILE_META }));
+  })
+);
+
+clientsRouter.post(
+  "/comercial/:id/documentos",
+  express.raw({ type: "application/octet-stream", limit: CLIENT_FILE_LIMIT }),
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "Ficheiro vazio." });
+    const filename = String(req.query.name || "ficheiro").slice(0, 200);
+    const type = String(req.query.type ?? "").toLowerCase();
+    const file = await prisma.clientFile.create({
+      data: {
+        clientId: client.id,
+        filename,
+        mimeType: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type.slice(0, 120) : "application/octet-stream",
+        size: req.body.length,
+        data: req.body,
+        uploadedById: req.user!.id,
+        uploadedByName: req.user!.name,
+      },
+      select: CLIENT_FILE_META,
+    });
+    res.status(201).json(file);
+  })
+);
+
+clientsRouter.get(
+  "/comercial/:id/documentos/:fileId",
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const file = await prisma.clientFile.findFirst({ where: { id: req.params.fileId, clientId: client.id } });
+    if (!file) return res.status(404).json({ error: "Documento não encontrado." });
+    // "attachment" + nosniff: um HTML anexado nunca é executado na origem da app.
+    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(Buffer.from(file.data));
+  })
+);
+
+clientsRouter.delete(
+  "/comercial/:id/documentos/:fileId",
+  asyncHandler(async (req, res) => {
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const file = await prisma.clientFile.findFirst({ where: { id: req.params.fileId, clientId: client.id }, select: CLIENT_FILE_META });
+    if (!file) return res.status(404).json({ error: "Documento não encontrado." });
+    if (req.user!.role !== "ADMINISTRADOR" && file.uploadedById !== req.user!.id) {
+      return res.status(403).json({ error: "Só quem anexou ou um administrador pode eliminar este documento." });
+    }
+    await prisma.clientFile.delete({ where: { id: file.id } });
     res.status(204).end();
   })
 );

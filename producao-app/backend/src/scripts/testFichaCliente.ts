@@ -187,6 +187,32 @@ async function apiTests() {
       assert.equal((await call(tb, `/comercial/${cb.id}/notas/${id}`, { method: "DELETE" })).status, 404);
       assert.equal((await call(ta, `/comercial/${ca.id}/notas/${id}`, { method: "DELETE" })).status, 204);
     });
+    await t("documentos: anexar, listar, descarregar e eliminar, só na carteira", async () => {
+      const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 255, 10]);
+      const send = (tk: string, clientId: string, body: Buffer) =>
+        fetch(`${base}/comercial/${clientId}/documentos?name=${encodeURIComponent("Ficha de abertura – ção.pdf")}&type=application/pdf`, {
+          method: "POST", body: new Uint8Array(body), headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/octet-stream" },
+        });
+      const created = await send(ta, ca.id, bytes);
+      assert.equal(created.status, 201);
+      const { id } = (await created.json()) as { id: string };
+      assert.equal((await send(ta, cb.id, bytes)).status, 404);
+      assert.equal((await send(ta, ca.id, Buffer.alloc(0))).status, 400);
+      const list = await call(ta, `/comercial/${ca.id}/documentos`);
+      assert.deepEqual(list.body.map((f: any) => [f.filename, f.size, f.data]), [["Ficha de abertura – ção.pdf", bytes.length, undefined]]);
+      const get = (tk: string, clientId: string) => fetch(`${base}/comercial/${clientId}/documentos/${id}`, { headers: { Authorization: `Bearer ${tk}` } });
+      const file = await get(ta, ca.id);
+      assert.equal(file.headers.get("content-type"), "application/pdf");
+      assert.ok(Buffer.from(await file.arrayBuffer()).equals(bytes));
+      assert.equal((await get(tb, ca.id)).status, 404);
+      assert.equal((await get(tb, cb.id)).status, 404); // id de A através do cliente de B
+      assert.equal((await call(tb, `/comercial/${ca.id}/documentos`)).status, 404);
+      assert.equal((await call(tb, `/comercial/${cb.id}/documentos/${id}`, { method: "DELETE" })).status, 404);
+      const byAdmin = (await (await send(tadm, ca.id, bytes)).json()) as { id: string };
+      assert.equal((await call(ta, `/comercial/${ca.id}/documentos/${byAdmin.id}`, { method: "DELETE" })).status, 403);
+      for (const f of [id, byAdmin.id]) assert.equal((await call(tadm, `/comercial/${ca.id}/documentos/${f}`, { method: "DELETE" })).status, 204);
+      assert.equal(await prisma.clientFile.count({ where: { clientId: ca.id } }), 0);
+    });
     await t("material regular: sem linhas importadas devolve a limitação, sem inventar", async () => {
       const r = await call(ta, `/comercial/${ca.id}/material-regular`);
       assert.equal(r.body.available, false);

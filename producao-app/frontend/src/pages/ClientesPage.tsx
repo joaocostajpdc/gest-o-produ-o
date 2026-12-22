@@ -322,6 +322,10 @@ export function ClientesPage() {
                 onPrev={idx > 0 ? () => setSelected(filtered[idx - 1]) : undefined}
                 onNext={idx >= 0 && idx < filtered.length - 1 ? () => setSelected(filtered[idx + 1]) : undefined}
                 position={idx >= 0 ? `${idx + 1} / ${filtered.length}` : undefined}
+                onUpdated={(u) => {
+                  setClients((cs) => cs.map((x) => (x.id === u.id ? { ...x, ...u } : x)));
+                  setSelected((cur) => (cur && cur.id === u.id ? { ...cur, ...u } : cur));
+                }}
               />
             );
           })()}
@@ -1015,8 +1019,49 @@ function PurchaseAlerts({ mat }: { mat: ReturnType<typeof useMaterial> }) {
   );
 }
 
-function ClientFicha({ client, onClose, onPrev, onNext, position }: {
+function PaymentTerms({ client, onUpdated }: { client: Client; onUpdated?: (c: Partial<Client> & { id: string }) => void }) {
+  const { user } = useAuth();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(client.paymentTerms ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setEditing(false); setValue(client.paymentTerms ?? ""); setErr(null); }, [client.id, client.paymentTerms]);
+  const isAdmin = user?.role === "ADMINISTRADOR";
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.patch<{ id: string; paymentTerms: string | null }>(`/clients/comercial/${client.id}/condicoes`, { paymentTerms: value });
+      onUpdated?.(r);
+      setEditing(false);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Erro ao guardar."); } finally { setBusy(false); }
+  }
+  return (
+    <div>
+      <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--color-muted)", letterSpacing: "0.05em" }}>
+        Condições de pagamento
+        {isAdmin && !editing && (
+          <button className="btn" style={{ fontSize: 10, padding: "0 5px", marginLeft: 6 }} onClick={() => setEditing(true)}>Editar</button>
+        )}
+      </div>
+      {editing ? (
+        <div style={{ display: "flex", gap: 4, marginTop: 2 }}>
+          <input autoFocus value={value} placeholder="Ex.: 30 dias, pronto pagamento…" style={{ fontSize: 13, flex: 1, minWidth: 0 }}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }} />
+          <button className="btn btn-primary" style={{ fontSize: 12 }} disabled={busy} onClick={save}>OK</button>
+          <button className="btn" style={{ fontSize: 12 }} onClick={() => setEditing(false)}>×</button>
+        </div>
+      ) : (
+        <div style={{ fontSize: 14 }}>{client.paymentTerms || "—"}</div>
+      )}
+      {err && <div style={{ fontSize: 11, color: "#b91c1c" }}>{err}</div>}
+    </div>
+  );
+}
+
+function ClientFicha({ client, onClose, onPrev, onNext, position, onUpdated }: {
   client: Client; onClose: () => void; onPrev?: () => void; onNext?: () => void; position?: string;
+  onUpdated?: (c: Partial<Client> & { id: string }) => void;
 }) {
   const mat = useMaterial(client);
   // Esc fecha; setas ↑/↓ (fora de campos de texto) mudam de cliente
@@ -1050,7 +1095,8 @@ function ClientFicha({ client, onClose, onPrev, onNext, position }: {
           <Detail label="Comercial" value={client.comercial} />
           <Detail label="Estado" value={client.status} />
           <Detail label="Newsletter" value={client.newsletter} />
-          {client.creditlimit != null && <Detail label="Plafond" value={`${Number(client.creditlimit).toLocaleString("pt-PT")} €`} />}
+          <Detail label="Plafond" value={client.creditlimit != null ? `${Number(client.creditlimit).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : null} />
+          <PaymentTerms client={client} onUpdated={onUpdated} />
           <Detail label="WhatsApp" value={client.whatsappactive ? "Sim" : "Não"} />
           <Detail label="OS totais" value={client._count?.serviceOrders?.toString()} />
         </div>

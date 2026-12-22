@@ -79,6 +79,7 @@ model Client {
 
   serviceOrders ServiceOrder[]
   notes         ClientNote[]
+  files         ClientFile[]
   opportunities ClientOpportunity[]
 
   @@map("clients")
@@ -936,6 +937,23 @@ model ClientNote {
 
   @@index([clientId])
   @@map("client_notes")
+}
+
+// Documentos anexados à ficha de cliente (ex.: ficha de abertura).
+model ClientFile {
+  id             String   @id @default(cuid())
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  filename       String
+  mimeType       String
+  size           Int
+  data           Bytes
+  uploadedById   String?
+  uploadedByName String
+  createdAt      DateTime @default(now())
+
+  @@index([clientId])
+  @@map("client_files")
 }
 
 // Oportunidades comerciais (material regular em atraso). Uma por cliente,

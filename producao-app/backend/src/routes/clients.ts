@@ -177,6 +177,7 @@ clientsRouter.get(
         newsletter: true,
         creditlimit: true,
         whatsappactive: true,
+        paymentTerms: true,
         syncedAt: true,
         _count: { select: { serviceOrders: true } },
       },
@@ -456,6 +457,21 @@ type OrcData = { num?: string; data?: string; estado?: string; validade?: string
 const onlyDigits = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
 
 // GET /clients/comercial/:id/atividade
+// PATCH /clients/comercial/:id/condicoes — condições de pagamento (só administrador)
+clientsRouter.patch(
+  "/comercial/:id/condicoes",
+  asyncHandler(async (req, res) => {
+    if (req.user?.role !== "ADMINISTRADOR") return res.status(403).json({ error: "Apenas administradores." });
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const raw = req.body?.paymentTerms;
+    if (raw !== null && typeof raw !== "string") return res.status(400).json({ error: "Valor inválido." });
+    const paymentTerms = typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 500) : null;
+    const updated = await prisma.client.update({ where: { id: client.id }, data: { paymentTerms }, select: { id: true, paymentTerms: true } });
+    res.json(updated);
+  })
+);
+
 clientsRouter.get(
   "/comercial/:id/atividade",
   asyncHandler(async (req, res) => {

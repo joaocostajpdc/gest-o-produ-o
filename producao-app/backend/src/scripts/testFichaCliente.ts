@@ -297,6 +297,15 @@ async function apiTests() {
       const simple = (await call(ta, "")).body;
       assert.deepEqual(simple.map((c: any) => c.id), [ca.id]);
     });
+    await t("condições de pagamento: só o administrador edita", async () => {
+      const body = (v: unknown) => ({ method: "PATCH", body: JSON.stringify({ paymentTerms: v }) });
+      assert.equal((await call(ta, `/comercial/${ca.id}/condicoes`, body("30 dias"))).status, 403);
+      const ok = await call(tadm, `/comercial/${ca.id}/condicoes`, body("  30 dias  "));
+      assert.equal(ok.body.paymentTerms, "30 dias");
+      assert.equal((await call(ta, "/comercial")).body.find((c: any) => c.id === ca.id).paymentTerms, "30 dias");
+      assert.equal((await call(tadm, `/comercial/${ca.id}/condicoes`, body(""))).body.paymentTerms, null);
+      assert.equal((await call(tadm, `/comercial/${ca.id}/condicoes`, body(5))).status, 400);
+    });
     await t("ecrã de atribuições: estado por utilizador", async () => {
       const r = (await call(tadm, "/comercial/atribuicoes")).body;
       const a = r.users.find((u: any) => u.id === ua.id);

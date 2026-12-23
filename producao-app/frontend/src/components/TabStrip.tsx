@@ -75,6 +75,7 @@ const PAGES: { prefix: string; title: string; icon: ReactNode }[] = [
   { prefix: "/pedidos-vidros", title: "Pedidos de Vidros", icon: tabIcons.glass },
   { prefix: "/po-em-stock", title: "Pó em Stock", icon: tabIcons.bucket },
   { prefix: "/clientes", title: "Clientes", icon: tabIcons.file },
+  { prefix: "/prospecao", title: "Prospeção", icon: tabIcons.file },
   { prefix: "/orcamentos", title: "Orçamentos", icon: tabIcons.file },
   { prefix: "/documentos", title: "Catálogos e Tabelas", icon: tabIcons.file },
   { prefix: "/admin", title: "Dashboard de Gestão", icon: tabIcons.chart },

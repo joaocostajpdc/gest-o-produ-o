@@ -25,7 +25,7 @@ type Periodo = "mes" | "trimestre" | "ano" | "tudo";
 
 type View = "lista" | "analytics" | "oportunidades" | "atribuicoes";
 
-function Badge({ children, color }: { children: React.ReactNode; color?: string; }) {
+export function Badge({ children, color }: { children: React.ReactNode; color?: string; }) {
   return (
     <span
       style={{
@@ -343,7 +343,7 @@ export function ClientesPage() {
   );
 }
 
-function Detail({ label, value }: { label: string; value?: string | null }) {
+export function Detail({ label, value }: { label: string; value?: string | null }) {
   return (
     <div>
       <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--color-muted)", letterSpacing: "0.05em" }}>{label}</div>
@@ -594,8 +594,8 @@ type Material = {
   }[];
 };
 
-const eur = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
-const dt = (s: string | null | undefined) => (s ? new Date(s).toLocaleDateString("pt-PT") : "—");
+export const eur = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
+export const dt = (s: string | null | undefined) => (s ? new Date(s).toLocaleDateString("pt-PT") : "—");
 const MAT_COLOR: Record<string, string> = {
   ATRASO_SIGNIFICATIVO: "#fecaca",
   EM_ATRASO: "#fee2e2",
@@ -605,7 +605,7 @@ const MAT_COLOR: Record<string, string> = {
 };
 
 /** Carrega dados de um cliente e descarta respostas de um cliente anterior. */
-function useClientData<T>(clientId: string, path: string | null, reloadKey = 0) {
+export function useClientData<T>(clientId: string, path: string | null, reloadKey = 0) {
   const [state, setState] = useState<{ id: string; data: T | null; error: string | null }>({ id: clientId, data: null, error: null });
   useEffect(() => {
     if (!path) return;
@@ -622,7 +622,7 @@ function useClientData<T>(clientId: string, path: string | null, reloadKey = 0) 
   return state.id === clientId ? state : { id: clientId, data: null, error: null };
 }
 
-function Section({ title, count, children, defaultOpen = true }: { title: string; count?: number; children: React.ReactNode; defaultOpen?: boolean }) {
+export function Section({ title, count, children, defaultOpen = true }: { title: string; count?: number; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="card" style={{ padding: "12px 14px" }}>
@@ -635,7 +635,7 @@ function Section({ title, count, children, defaultOpen = true }: { title: string
   );
 }
 
-const Empty = ({ children }: { children: React.ReactNode }) => (
+export const Empty = ({ children }: { children: React.ReactNode }) => (
   <p style={{ color: "var(--color-muted)", fontSize: 13, margin: 0 }}>{children}</p>
 );
 
@@ -869,25 +869,25 @@ function ClientActivityPanel({ client }: { client: Client }) {
   );
 }
 
-function ClientNotes({ client }: { client: Client }) {
+/** Notas de uma ficha (cliente ou prospeção); base = rota da API das notas. */
+export function NotesPanel({ ownerId, base, title }: { ownerId: string; base: string; title: string }) {
   const { user } = useAuth();
   const [reload, setReload] = useState(0);
-  const { data, error } = useClientData<Nota[]>(client.id, `/clients/comercial/${client.id}/notas`, reload);
+  const { data, error } = useClientData<Nota[]>(ownerId, base, reload);
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { setText(""); setEditing(null); setErr(null); }, [client.id]);
+  useEffect(() => { setText(""); setEditing(null); setErr(null); }, [ownerId]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true); setErr(null);
     try { await fn(); setReload((r) => r + 1); } catch (e) { setErr(e instanceof Error ? e.message : "Erro."); } finally { setBusy(false); }
   }
-  const base = `/clients/comercial/${client.id}/notas`;
   const canEdit = (n: Nota) => user?.role === "ADMINISTRADOR" || n.authorId === user?.id;
 
   return (
-    <Section title="Notas do cliente" count={data?.length}>
+    <Section title={title} count={data?.length}>
       {(error || err) && <div className="alert alert-error">{error || err}</div>}
       <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
         <textarea rows={2} style={{ flex: 1 }} placeholder="Nova nota…" value={text} onChange={(e) => setText(e.target.value)} />
@@ -1213,7 +1213,7 @@ function ClientFicha({ client, onClose, onPrev, onNext, position, onUpdated }: {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, marginTop: 12, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <ClientActivityPanel client={client} />
-          <ClientNotes client={client} />
+          <NotesPanel ownerId={client.id} base={`/clients/comercial/${client.id}/notas`} title="Notas do cliente" />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <ClientValuesChart client={client} />

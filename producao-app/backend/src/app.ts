@@ -10,6 +10,7 @@ import { stagesRouter, productionLinesRouter } from "./routes/stages";
 import { suppliersRouter } from "./routes/suppliers";
 import { usersRouter } from "./routes/users";
 import { clientsRouter } from "./routes/clients";
+import { prospectsRouter } from "./routes/prospects";
 import { requireAuth } from "./middleware/auth";
 import { denyPortfolioUsers } from "./services/clientAccess";
 import { serviceOrdersRouter } from "./routes/serviceOrders";
@@ -76,6 +77,7 @@ export function createApp() {
     denyPortfolioUsers
   );
   app.use("/api/clients", clientsRouter);
+  app.use("/api/prospects", prospectsRouter);
   app.use("/api/service-orders", serviceOrdersRouter);
   app.use("/api/reports", reportsRouter);
   app.use("/api/material-requests", materialRequestsRouter);

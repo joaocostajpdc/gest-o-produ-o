@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { useFeature } from "../contexts/FeaturesContext";
+import { useFeature, useFeatures } from "../contexts/FeaturesContext";
 import { api } from "../api/client";
 
 // ============================================================================
@@ -445,19 +445,27 @@ function WidgetPlaneamento() {
 }
 
 const ATALHOS = [
-  { label: "Ordens de Serviço", to: "/ordens-servico",  color: "#1d4ed8" },
-  { label: "Orçamentos",        to: "/orcamentos",       color: "#b45309" },
-  { label: "Planeamento",       to: "/planeamento",      color: "#0f766e" },
-  { label: "Material a Pedir",  to: "/material-a-pedir", color: "#7c3aed" },
-  { label: "Horas",             to: "/controlo-horas",   color: "#be185d" },
-  { label: "Clientes",          to: "/clientes",         color: "#0369a1" },
+  { label: "Ordens de Serviço", to: "/ordens-servico",  color: "#1d4ed8", feature: "ordensServico" },
+  { label: "Orçamentos",        to: "/orcamentos",       color: "#b45309", feature: "orcamentos" },
+  { label: "Planeamento",       to: "/planeamento",      color: "#0f766e", feature: "planeamento" },
+  { label: "Material a Pedir",  to: "/material-a-pedir", color: "#7c3aed", feature: "materialPedir" },
+  { label: "Horas",             to: "/controlo-horas",   color: "#be185d", feature: "horas" },
+  { label: "Clientes",          to: "/clientes",         color: "#0369a1", feature: "clientes" },
 ];
 
+// Chaves a que a pessoa tem acesso (as mesmas do menu lateral).
+function useAcessos() {
+  const { features } = useFeatures();
+  const set = new Set(features.filter((f) => f.available).map((f) => f.key));
+  return (key: string) => set.has(key);
+}
+
 function WidgetAtalhos() {
+  const tem = useAcessos();
   return (
     <div className="hw-body">
       <div className="hw-atalhos">
-        {ATALHOS.map((a) => (
+        {ATALHOS.filter((a) => tem(a.feature)).map((a) => (
           <Link key={a.to} to={a.to} className="hw-atalho" style={{ "--ac": a.color } as React.CSSProperties}>
             {a.label}
           </Link>
@@ -625,7 +633,9 @@ interface Dept { key: string; label: string; desc?: string; to: string; icon: Re
 export function HomepageCentral() {
   const { user } = useAuth();
   const objetivos = useFeature("objetivos");
-  const clientesFt = useFeature("clientes");
+  const tem = useAcessos();
+  // Cada área abre na primeira página a que a pessoa tem acesso.
+  const primeira = (opcoes: [string, string][]) => opcoes.find(([k]) => tem(k))?.[1];
 
   const firstName = user?.name?.split(" ")[0];
 
@@ -664,11 +674,17 @@ export function HomepageCentral() {
   const handleRemove = (id: WidgetId) => persistOrder(widgetOrder.filter((w) => w !== id));
   const handleAdd    = (id: WidgetId) => { persistOrder([...widgetOrder, id]); };
 
+  const to = {
+    producao: primeira([["ordensServico", "/ordens-servico"], ["planeamento", "/planeamento"], ["lerCodigo", "/scan"], ["cutPlans", "/otimizacao-corte"], ["materialLacagem", "/material-lacagem"], ["listagens", "/reports"]]),
+    administrativo: primeira([["horas", "/controlo-horas"], ["kmViaturas", "/km-carrinhas"]]),
+    financeiro: primeira([["financeiro", "/financeiro"]]),
+    comercial: primeira([["clientes", "/clientes"], ["prospecao", "/prospecao"], ["orcamentos", "/orcamentos"]]),
+  };
   const depts: Dept[] = [
-    { key: "producao",       label: "Produção",      desc: "Ordens de serviço, planeamento e lacagem", to: "/ordens-servico", icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" },
-    { key: "administrativo", label: "Administrativo", desc: "Horas da equipa e carrinhas", to: "/controlo-horas", icon: icons.admin,     color: "#be185d", soft: "#fce7f3" },
-    { key: "financeiro",     label: "Financeiro",     desc: "Cheques e pagamentos", to: "/financeiro",     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" },
-    { key: "comercial",      label: "Comercial",      desc: "Clientes e orçamentos", to: clientesFt.available ? "/clientes" : "/orcamentos",     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" },
+    ...(to.producao ? [{ key: "producao",       label: "Produção",      desc: "Ordens de serviço, planeamento e lacagem", to: to.producao, icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" }] : []),
+    ...(to.administrativo ? [{ key: "administrativo", label: "Administrativo", desc: "Horas da equipa e carrinhas", to: to.administrativo, icon: icons.admin,     color: "#be185d", soft: "#fce7f3" }] : []),
+    ...(to.financeiro ? [{ key: "financeiro",     label: "Financeiro",     desc: "Cheques e pagamentos", to: to.financeiro,     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" }] : []),
+    ...(to.comercial ? [{ key: "comercial",      label: "Comercial",      desc: "Clientes e orçamentos", to: to.comercial,     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" }] : []),
     ...(objetivos.available ? [{ key: "objetivos", label: "Objetivos", desc: "Faturação e encomendas do período", to: "/objetivos", icon: icons.objetivos, color: "#16309e", soft: "#eef1ff", dashed: true }] : []),
   ];
 

@@ -292,6 +292,8 @@ export interface FeatureState {
   releasedAt: string | null;
   // Só vem para administradores: utilizadores escolhidos para testar.
   testerUserIds?: string[];
+  // Área feita de separadores: o acesso dá-se em cada um deles.
+  parts?: string[];
 }
 
 // ---------------------------------------------------------------------------

@@ -44,6 +44,14 @@ clientsRouter.get(
 // Área comercial — tudo abaixo requer feature "clientes"
 // ---------------------------------------------------------------------------
 clientsRouter.use("/comercial", requireFeature("clientes"));
+// Um acesso por separador (2026-12-23). A listagem inclui a ficha do cliente;
+// as atribuições continuam só para o administrador.
+clientsRouter.use("/comercial", (req, res, next) => {
+  const parte = req.path.split("/")[1];
+  if (parte === "atribuicoes") return next();
+  const key = parte === "analytics" ? "clientesAnalytics" : parte === "oportunidades" ? "clientesOportunidades" : "clientesListagem";
+  return requireFeature(key)(req, res, next);
+});
 
 // ---------------------------------------------------------------------------
 // Segurança (2026-12-11): cada utilizador só acede aos clientes que lhe estão

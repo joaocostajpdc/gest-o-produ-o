@@ -61,9 +61,15 @@ function WhatsAppIcon() {
 
 export function ClientesPage() {
   const clientes = useFeature("clientes");
+  // Um acesso por separador (2026-12-23), dado em Acessos.
+  const listagem = useFeature("clientesListagem").available;
+  const analyticsFt = useFeature("clientesAnalytics").available;
+  const oportunidadesFt = useFeature("clientesOportunidades").available;
   const { user } = useAuth();
 
-  const [view, setView] = useState<View>("lista");
+  const [escolhida, setView] = useState<View>("lista");
+  // Sem Listagem, abre no primeiro separador a que a pessoa tem acesso.
+  const view: View = escolhida !== "lista" || listagem ? escolhida : analyticsFt ? "analytics" : "oportunidades";
   const [clients, setClients] = useState<Client[]>([]);
   const [meta, setMeta] = useState<Meta>({ zonas: [], comerciais: [], statuses: [] });
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
@@ -124,25 +130,25 @@ export function ClientesPage() {
   }
 
   useEffect(() => {
-    if (clientes.available) {
+    if (listagem) {
       loadMeta();
       loadClients();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientes.available]);
+  }, [listagem]);
 
   // Pesquisa com debounce simples
   useEffect(() => {
-    if (!clientes.available) return;
+    if (!listagem) return;
     const t = setTimeout(() => loadClients(), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, zona, comercialFiltro, statusFiltro]);
 
   useEffect(() => {
-    if (view === "analytics" && !analytics) loadAnalytics();
+    if (view === "analytics" && analyticsFt && !analytics) loadAnalytics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+  }, [view, analyticsFt]);
 
   const filtered = useMemo(() => clients, [clients]);
 
@@ -158,7 +164,8 @@ export function ClientesPage() {
     }
   }
 
-  if (!clientes.available && !clientes.loading) {
+  if (clientes.loading) return null;
+  if (!clientes.available) {
     return (
       <div style={{ padding: 40, textAlign: "center", color: "var(--color-muted)" }}>
         Acesso à área comercial não disponível.
@@ -178,9 +185,9 @@ export function ClientesPage() {
       {/* Subpáginas como separadores (2026-12-11), com a ativa marcada. */}
       <div className="page-tabs" role="tablist">
         {([
-          ["lista", "Listagem"],
-          ["analytics", "Analytics"],
-          ["oportunidades", "Oportunidades"],
+          ...(listagem ? [["lista", "Listagem"]] : []),
+          ...(analyticsFt ? [["analytics", "Analytics"]] : []),
+          ...(oportunidadesFt ? [["oportunidades", "Oportunidades"]] : []),
           ...(user?.role === "ADMINISTRADOR" ? [["atribuicoes", "Atribuições"]] : []),
         ] as [typeof view, string][]).map(([key, label]) => (
           <button
@@ -348,7 +355,7 @@ export function ClientesPage() {
         <AnalyticsView analytics={analytics} periodo={periodo} onPeriodo={handlePeriodo} />
       )}
 
-      {view === "oportunidades" && <OportunidadesView onOpenClient={openClient} />}
+      {view === "oportunidades" && <OportunidadesView onOpenClient={listagem ? openClient : undefined} />}
 
       {view === "atribuicoes" && user?.role === "ADMINISTRADOR" && <AtribuicoesView />}
     </div>
@@ -1267,7 +1274,7 @@ function motivoDetalhe(o: OportunidadeCliente, m: MotivoCliente) {
   return `Sem encomendas há ${o.daysSince} dias.`;
 }
 
-function OportunidadesView({ onOpenClient }: { onOpenClient: (id: string) => void }) {
+function OportunidadesView({ onOpenClient }: { onOpenClient?: (id: string) => void }) {
   const [data, setData] = useState<OportunidadesData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [motivo, setMotivo] = useState<MotivoCliente | null>(null);
@@ -1300,7 +1307,7 @@ function OportunidadesView({ onOpenClient }: { onOpenClient: (id: string) => voi
     </>
   );
   const nomeCliente = (c: OppCliente) => (
-    <button type="button" onClick={() => onOpenClient(c.id)} title="Abrir ficha do cliente"
+    <button type="button" disabled={!onOpenClient} onClick={() => onOpenClient?.(c.id)} title={onOpenClient ? "Abrir ficha do cliente" : undefined}
       style={{ background: "none", border: 0, padding: 0, font: "inherit", fontWeight: 500, color: "var(--color-primary)", cursor: "pointer", textAlign: "left" }}>
       {c.name}
     </button>

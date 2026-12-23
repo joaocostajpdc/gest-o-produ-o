@@ -72,7 +72,7 @@ export function FeatureTestBanner({ featureKey, label }: { featureKey: string; l
       <div className="ftb-strip">
         <span className="ftb-dot" aria-hidden="true" />
         <span className="ftb-text">
-          <strong>Em teste:</strong> só os administradores{testers.length > 0 ? ` e ${testers.length} utilizador${testers.length > 1 ? "es" : ""}` : ""} veem {label}.
+          <strong>{testers.length > 0 ? "Acesso por pessoa:" : "Em teste:"}</strong> só os administradores{testers.length > 0 ? ` e ${testers.length} utilizador${testers.length > 1 ? "es" : ""}` : ""} veem {label}.
         </span>
         <button type="button" className="ftb-link" onClick={() => setExpanded(true)}>
           Gerir teste

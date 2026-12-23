@@ -1,3 +1,4 @@
+import { ReactNode } from "react";
 import { Route } from "react-router-dom";
 import { useFeature } from "./contexts/FeaturesContext";
 import { ServiceOrdersListPage } from "./pages/ServiceOrdersListPage";
@@ -43,19 +44,31 @@ import { AdminDashboardPage } from "./pages/AdminDashboardPage";
 export function RootPage() {
   const inicio = useFeature("inicio");
   if (inicio.loading) return null;
-  return inicio.available ? <HomePage /> : <ServiceOrdersListPage />;
+  return inicio.available ? <HomePage /> : <Parte k="ordensServico"><ServiceOrdersListPage /></Parte>;
+}
+
+// Página que o administrador dá pessoa a pessoa em Acessos (2026-12-23).
+function Parte({ k, children }: { k: string; children: ReactNode }) {
+  const f = useFeature(k);
+  if (f.loading) return null;
+  if (f.available) return <>{children}</>;
+  return (
+    <div className="card">
+      <p className="muted" style={{ margin: 0 }}>Não tens acesso a esta área. Escolhe outra no menu ou pede acesso ao administrador.</p>
+    </div>
+  );
 }
 
 export const protectedRoutes = (
   <>
     <Route path="/" element={<RootPage />} />
-    <Route path="/ordens-servico" element={<ServiceOrdersListPage />} />
-    <Route path="/scan" element={<ScanPage />} />
+    <Route path="/ordens-servico" element={<Parte k="ordensServico"><ServiceOrdersListPage /></Parte>} />
+    <Route path="/scan" element={<Parte k="lerCodigo"><ScanPage /></Parte>} />
     <Route path="/service-orders/:id" element={<ServiceOrderDetailPage />} />
-    <Route path="/material-lacagem" element={<MaterialLacagemPage />} />
+    <Route path="/material-lacagem" element={<Parte k="materialLacagem"><MaterialLacagemPage /></Parte>} />
     <Route path="/planeamento" element={<PlaneamentoPage />} />
     <Route path="/objetivos" element={<ObjetivosPage />} />
-    <Route path="/material-a-pedir" element={<MaterialRequestsPage />} />
+    <Route path="/material-a-pedir" element={<Parte k="materialPedir"><MaterialRequestsPage /></Parte>} />
     <Route path="/po-em-stock" element={<PowderStockPage />} />
     <Route path="/pedidos-vidros" element={<GlassOrdersPage />} />
     <Route path="/otimizacao-corte" element={<CutPlansPage />} />
@@ -71,7 +84,7 @@ export const protectedRoutes = (
     <Route path="/financeiro" element={<FinanceiroPage />} />
     <Route path="/relatorios" element={<RelatoriosPage />} />
     <Route path="/documentos" element={<DocumentosPage />} />
-    <Route path="/reports" element={<PrintableListPage />} />
+    <Route path="/reports" element={<Parte k="listagens"><PrintableListPage /></Parte>} />
     <Route path="/products" element={<ProductsPage />} />
     <Route path="/stages" element={<StagesPage />} />
     <Route path="/production-lines" element={<ProductionLinesPage />} />

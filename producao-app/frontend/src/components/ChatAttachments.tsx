@@ -192,13 +192,14 @@ export function AnexoPicker({
   onFiles: (files: File[]) => void;
   onClose: () => void;
 }) {
+  const fMat = useFeature("materialPedir");
   const fCut = useFeature("cutPlans");
   const fGlass = useFeature("glassOrders");
   const fPo = useFeature("powderStock");
   const fOrc = useFeature("orcamentos");
   const tabs: { k: DocKind; nome: string }[] = [
     { k: "os", nome: "Ordens de Serviço" },
-    { k: "mat", nome: "Material a pedir" },
+    ...(fMat.available ? [{ k: "mat" as DocKind, nome: "Material a pedir" }] : []),
     ...(fGlass.available ? [{ k: "vidro" as DocKind, nome: "Vidros" }] : []),
     ...(fCut.available ? [{ k: "corte" as DocKind, nome: "Planos de corte" }] : []),
     ...(fPo.available ? [{ k: "po" as DocKind, nome: "Pó em stock" }] : []),

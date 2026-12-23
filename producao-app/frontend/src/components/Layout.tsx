@@ -345,12 +345,21 @@ function initials(name?: string) {
 
 export function Layout() {
   const { user, logout } = useAuth();
+  // "Teste" só enquanto ninguém além do administrador tem acesso: dar uma
+  // parte a algumas pessoas (Acessos, 2026-12-23) já não é estar em teste.
+  const emTeste = (f: { released: boolean; testerUserIds: string[] }) =>
+    canManageUsers(user?.role) && !f.released && f.testerUserIds.length === 0;
   // Pó em Stock: enquanto não for aprovado pelo administrador, só aparece
   // no menu dos administradores, com a marca "Teste" (ver FeaturesContext).
   const powderStock = useFeature("powderStock");
   const glassOrders = useFeature("glassOrders");
   const cutPlans = useFeature("cutPlans");
   const planeamento = useFeature("planeamento");
+  const ordensServico = useFeature("ordensServico");
+  const lerCodigo = useFeature("lerCodigo");
+  const materialLacagem = useFeature("materialLacagem");
+  const listagens = useFeature("listagens");
+  const materialPedir = useFeature("materialPedir");
   const objetivos = useFeature("objetivos");
   // Orçamentos: acesso restrito (João Costa e David Costa), nunca para todos.
   const orcamentos = useFeature("orcamentos");
@@ -474,74 +483,88 @@ export function Layout() {
           {inicio.available && (
             <NavLink to="/" end>
               <IconHome /> Início
-              {!inicio.released && <TestBadge />}
+              {emTeste(inicio) && <TestBadge />}
             </NavLink>
           )}
           {chat.available && (
             <NavLink to="/chat">
               <IconChat /> Chat
               {chatUnread > 0 && <span className="badge" style={{ marginLeft: "auto", background: "#dc2626", fontSize: 10.5, padding: "1px 7px" }}>{chatUnread}</span>}
-              {!chat.released && <TestBadge />}
+              {emTeste(chat) && <TestBadge />}
             </NavLink>
           )}
 
-          <NavGroup id="producao" label="Produção">
-            <NavLink to={inicio.available ? "/ordens-servico" : "/"} end>
-              <IconClipboard /> Ordens de Serviço
-            </NavLink>
-            <NavLink to="/scan">
-              <IconScan /> Ler Código
-            </NavLink>
-            {planeamento.available && (
-              <NavLink to="/planeamento">
-                <IconCalendar /> Planeamento Semanal
-                {!planeamento.released && <TestBadge />}
-              </NavLink>
-            )}
-            <NavLink to="/material-lacagem">
-              <IconDroplet /> Material em Lacagem
-            </NavLink>
-            {cutPlans.available && (
-              <NavLink to="/otimizacao-corte">
-                <IconCut /> Otimização de Corte
-                {!cutPlans.released && <TestBadge />}
-              </NavLink>
-            )}
-            <NavLink to="/reports">
-              <IconPrinter /> Listagens Imprimíveis
-            </NavLink>
-          </NavGroup>
+          {(ordensServico.available || lerCodigo.available || planeamento.available || materialLacagem.available || cutPlans.available || listagens.available) && (
+            <NavGroup id="producao" label="Produção">
+              {ordensServico.available && (
+                <NavLink to={inicio.available ? "/ordens-servico" : "/"} end>
+                  <IconClipboard /> Ordens de Serviço
+                </NavLink>
+              )}
+              {lerCodigo.available && (
+                <NavLink to="/scan">
+                  <IconScan /> Ler Código
+                </NavLink>
+              )}
+              {planeamento.available && (
+                <NavLink to="/planeamento">
+                  <IconCalendar /> Planeamento Semanal
+                  {emTeste(planeamento) && <TestBadge />}
+                </NavLink>
+              )}
+              {materialLacagem.available && (
+                <NavLink to="/material-lacagem">
+                  <IconDroplet /> Material em Lacagem
+                </NavLink>
+              )}
+              {cutPlans.available && (
+                <NavLink to="/otimizacao-corte">
+                  <IconCut /> Otimização de Corte
+                  {emTeste(cutPlans) && <TestBadge />}
+                </NavLink>
+              )}
+              {listagens.available && (
+                <NavLink to="/reports">
+                  <IconPrinter /> Listagens Imprimíveis
+                </NavLink>
+              )}
+            </NavGroup>
+          )}
 
-          <NavGroup id="compras" label="Compras">
-            {compras.available && (
-              <NavLink to="/compras" end>
-                <IconCart /> Resumo de Compras
-                {!compras.released && <TestBadge />}
-              </NavLink>
-            )}
-            <NavLink to="/material-a-pedir">
-              <IconShoppingCart /> Material a Pedir
-            </NavLink>
-            {glassOrders.available && (
-              <NavLink to="/pedidos-vidros">
-                <IconGlass /> Pedidos de Vidros
-                {!glassOrders.released && <TestBadge />}
-              </NavLink>
-            )}
-            {powderStock.available && (
-              <NavLink to="/po-em-stock">
-                <IconPaintBucket /> Pó em Stock
-                {!powderStock.released && <TestBadge />}
-              </NavLink>
-            )}
-          </NavGroup>
+          {(compras.available || materialPedir.available || glassOrders.available || powderStock.available) && (
+            <NavGroup id="compras" label="Compras">
+              {compras.available && (
+                <NavLink to="/compras" end>
+                  <IconCart /> Resumo de Compras
+                  {emTeste(compras) && <TestBadge />}
+                </NavLink>
+              )}
+              {materialPedir.available && (
+                <NavLink to="/material-a-pedir">
+                  <IconShoppingCart /> Material a Pedir
+                </NavLink>
+              )}
+              {glassOrders.available && (
+                <NavLink to="/pedidos-vidros">
+                  <IconGlass /> Pedidos de Vidros
+                  {emTeste(glassOrders) && <TestBadge />}
+                </NavLink>
+              )}
+              {powderStock.available && (
+                <NavLink to="/po-em-stock">
+                  <IconPaintBucket /> Pó em Stock
+                  {emTeste(powderStock) && <TestBadge />}
+                </NavLink>
+              )}
+            </NavGroup>
+          )}
 
           {(orcamentos.available || clientesFt.available || prospecao.available) && (
             <NavGroup id="comercial" label="Comercial">
               {clientesFt.available && (
                 <NavLink to="/clientes">
                   <IconBriefcase /> Clientes
-                  {!clientesFt.released && <TestBadge />}
+                  {emTeste(clientesFt) && <TestBadge />}
                 </NavLink>
               )}
               {prospecao.available && (
@@ -563,13 +586,13 @@ export function Layout() {
               {horas.available && (
                 <NavLink to="/controlo-horas">
                   <IconClock /> Controlo de Horas
-                  {!horas.released && <TestBadge />}
+                  {emTeste(horas) && <TestBadge />}
                 </NavLink>
               )}
               {kmViaturas.available && (
                 <NavLink to="/km-carrinhas">
                   <IconVan /> Km das Carrinhas
-                  {!kmViaturas.released && <TestBadge />}
+                  {emTeste(kmViaturas) && <TestBadge />}
                 </NavLink>
               )}
             </NavGroup>
@@ -580,7 +603,7 @@ export function Layout() {
               {objetivos.available && (
                 <NavLink to="/objetivos">
                   <IconTarget /> Objetivos
-                  {!objetivos.released && <TestBadge />}
+                  {emTeste(objetivos) && <TestBadge />}
                 </NavLink>
               )}
               {relatorios.available && (
@@ -601,7 +624,7 @@ export function Layout() {
               {documentos.available && (
                 <NavLink to="/documentos">
                   <IconFolder /> Catálogos e Tabelas
-                  {!documentos.released && <TestBadge />}
+                  {emTeste(documentos) && <TestBadge />}
                 </NavLink>
               )}
             </NavGroup>

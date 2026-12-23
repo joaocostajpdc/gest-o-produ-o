@@ -13,6 +13,7 @@ import {
   loadClientPurchaseLines,
   syncOpportunities,
 } from "../services/clientPurchasePatterns";
+import { CLIENT_OPP_KEY, loadClientOpportunities } from "../services/clientOpportunities";
 import { getClientOrders } from "../services/clientOrdersService";
 
 // ============================================================================
@@ -359,25 +360,26 @@ clientsRouter.get(
 );
 
 // ---------------------------------------------------------------------------
-// Oportunidades comerciais — material regular em atraso dos clientes do
-// utilizador. Nada é enviado nem encomendado automaticamente.
+// Oportunidades comerciais — clientes a contactar (só precisa dos totais das
+// encomendas) e material regular em atraso (precisa das linhas de artigos). Nada é enviado nem encomendado automaticamente.
 // ---------------------------------------------------------------------------
+const NO_ARTICLE_LINES =
+  "Ainda não há linhas de artigos importadas. Para ver que artigos estão em atraso, importe em Objetivos o relatório de " +
+  "encomendas do Goldylocks (XLS ou PDF de linhas) com as colunas Artigo e Quantidade.";
+
 clientsRouter.get(
   "/comercial/oportunidades",
   asyncHandler(async (req, res) => {
     const scope = await clientScope(req.user);
     const clients = await prisma.client.findMany({ where: scope, select: { id: true, externalId: true } });
     let withData = 0;
-    let lastReason = "";
     for (const c of clients) {
       const src = await loadClientPurchaseLines(c);
-      if (!src.available) {
-        lastReason = src.reason;
-        continue;
-      }
+      if (!src.available) continue;
       withData++;
       await syncOpportunities(c.id, analyzePurchasePatterns(src.lines, { pendingByArticle: src.pendingByArticle }));
     }
+    const { dataUntil, byClient } = await loadClientOpportunities(clients);
     const now = new Date();
     const rows = await prisma.clientOpportunity.findMany({
       where: {
@@ -385,13 +387,17 @@ clientsRouter.get(
         status: { not: "RESOLVIDA" },
         OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }, { status: { not: "ADIADA" } }],
       },
-      include: { client: { select: { id: true, name: true, comercial: true } } },
+      include: { client: { select: { id: true, name: true, comercial: true, phone: true, mobile: true } } },
       orderBy: { expectedAt: "asc" },
     });
     res.json({
       available: withData > 0,
-      limitations: clients.length && !withData ? [lastReason] : [],
-      items: rows.map((o) => ({
+      limitations: clients.length && !withData ? [NO_ARTICLE_LINES] : [],
+      dataUntil,
+      clientes: rows
+        .filter((o) => o.articleKey === CLIENT_OPP_KEY && byClient.has(o.clientId))
+        .map((o) => ({ ...o, ...byClient.get(o.clientId)! })),
+      items: rows.filter((o) => o.articleKey !== CLIENT_OPP_KEY).map((o) => ({
         ...o,
         daysLate: Math.max(0, Math.floor((now.getTime() - o.expectedAt.getTime()) / 86_400_000)),
       })),

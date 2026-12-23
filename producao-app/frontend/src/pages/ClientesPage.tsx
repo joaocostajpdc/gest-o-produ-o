@@ -152,6 +152,18 @@ export function ClientesPage() {
 
   const filtered = useMemo(() => clients, [clients]);
 
+  // Abre a ficha a partir de outro separador (a ficha vive na Listagem).
+  async function openClient(id: string) {
+    try {
+      const c = clients.find((x) => x.id === id) ?? (await api.get<Client[]>("/clients/comercial")).find((x) => x.id === id);
+      if (!c) return;
+      setSelected(c);
+      setView("lista");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao abrir o cliente.");
+    }
+  }
+
   if (clientes.loading) return null;
   if (!clientes.available) {
     return (
@@ -343,7 +355,7 @@ export function ClientesPage() {
         <AnalyticsView analytics={analytics} periodo={periodo} onPeriodo={handlePeriodo} />
       )}
 
-      {view === "oportunidades" && <OportunidadesView />}
+      {view === "oportunidades" && <OportunidadesView onOpenClient={listagem ? openClient : undefined} />}
 
       {view === "atribuicoes" && user?.role === "ADMINISTRADOR" && <AtribuicoesView />}
     </div>
@@ -1235,14 +1247,37 @@ function ClientFicha({ client, onClose, onPrev, onNext, position, onUpdated }: {
 // ---------------------------------------------------------------------------
 // Oportunidades comerciais (só dos clientes do comercial autenticado)
 // ---------------------------------------------------------------------------
+type OppCliente = { id: string; name: string; comercial: string | null; phone: string | null; mobile: string | null };
 type Oportunidade = {
   id: string; clientId: string; articleName: string; lastPurchaseAt: string; expectedAt: string;
-  status: string; notes: string | null; daysLate: number; client: { id: string; name: string; comercial: string | null };
+  status: string; notes: string | null; daysLate: number; client: OppCliente;
+};
+type MotivoCliente = "ATRASADO" | "QUEBRA" | "PARADO";
+type OportunidadeCliente = {
+  id: string; clientId: string; status: string; notes: string | null; contactedAt: string | null; client: OppCliente;
+  reasons: MotivoCliente[]; lastOrderAt: string; daysSince: number; habitualIntervalDays: number | null;
+  valueNow: number; valueLastYear: number; valueAtStake: number;
+};
+type OportunidadesData = {
+  available: boolean; limitations: string[]; items: Oportunidade[]; clientes: OportunidadeCliente[]; dataUntil: string | null;
 };
 
-function OportunidadesView() {
-  const [data, setData] = useState<{ available: boolean; limitations: string[]; items: Oportunidade[] } | null>(null);
+const MOTIVO: Record<MotivoCliente, { label: string; color: string }> = {
+  ATRASADO: { label: "Atrasado", color: "#fee2e2" },
+  QUEBRA: { label: "Em quebra", color: "#fef3c7" },
+  PARADO: { label: "Parado", color: "#e5e7eb" },
+};
+
+function motivoDetalhe(o: OportunidadeCliente, m: MotivoCliente) {
+  if (m === "ATRASADO") return `Costuma encomendar a cada ${Math.round(o.habitualIntervalDays ?? 0)} dias; não encomenda há ${o.daysSince}.`;
+  if (m === "QUEBRA") return `${eur(o.valueNow)} em 90 dias; no ano passado, ${eur(o.valueLastYear)}.`;
+  return `Sem encomendas há ${o.daysSince} dias.`;
+}
+
+function OportunidadesView({ onOpenClient }: { onOpenClient?: (id: string) => void }) {
+  const [data, setData] = useState<OportunidadesData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [motivo, setMotivo] = useState<MotivoCliente | null>(null);
   async function load() {
     try { setData(await api.get("/clients/comercial/oportunidades")); } catch (e) { setError(e instanceof Error ? e.message : "Erro."); }
   }
@@ -1253,37 +1288,109 @@ function OportunidadesView() {
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) return <div className="card"><Empty>A carregar…</Empty></div>;
   const items = [...data.items].sort((a, b) => b.daysLate - a.daysLate);
+  const contactado = (o: { status: string }) => (o.status === "CONTACTADA" ? 1 : 0);
+  const clientes = data.clientes
+    .filter((o) => !motivo || o.reasons.includes(motivo))
+    .sort((a, b) => contactado(a) - contactado(b) || b.valueAtStake - a.valueAtStake);
+
+  const seguimento = (o: { id: string; status: string; notes: string | null }) => (
+    <>
+      <td data-label="Estado" style={{ whiteSpace: "nowrap" }}><Badge color={o.status === "CONTACTADA" ? "#dcfce7" : "#fee2e2"}>{o.status === "CONTACTADA" ? "Contactado" : "Em aberto"}</Badge></td>
+      <td data-label="Observações">
+        <input defaultValue={o.notes ?? ""} placeholder="Observações…" aria-label="Observações" style={{ fontSize: 12, width: 160 }}
+          onBlur={(e) => e.target.value !== (o.notes ?? "") && act(o.id, { action: "observacao", notes: e.target.value })} />
+      </td>
+      <td style={{ whiteSpace: "nowrap" }}>
+        {o.status !== "CONTACTADA" && <button className="btn" style={{ fontSize: 12 }} onClick={() => act(o.id, { action: "contactado" })}>Contactado</button>}{" "}
+        <button className="btn secondary" style={{ fontSize: 12 }} onClick={() => act(o.id, { action: "adiar" })}>Adiar 7 dias</button>
+      </td>
+    </>
+  );
+  const nomeCliente = (c: OppCliente) => (
+    <button type="button" disabled={!onOpenClient} onClick={() => onOpenClient?.(c.id)} title={onOpenClient ? "Abrir ficha do cliente" : undefined}
+      style={{ background: "none", border: 0, padding: 0, font: "inherit", fontWeight: 500, color: "var(--color-primary)", cursor: "pointer", textAlign: "left" }}>
+      {c.name}
+    </button>
+  );
+
   return (
-    <div className="card">
-      {data.limitations.map((l) => <div key={l} className="alert" style={{ fontSize: 12, marginBottom: 8 }}>{l}</div>)}
-      {items.length === 0 ? <Empty>Sem oportunidades em aberto.</Empty> : (
-        <div style={{ overflowX: "auto" }}>
-          <table className="table" style={{ fontSize: 13 }}>
-            <thead><tr><th>Cliente</th><th>Artigo</th><th>Última compra</th><th>Prevista</th><th>Atraso</th><th>Estado</th><th>Observações</th><th /></tr></thead>
-            <tbody>
-              {items.map((o) => (
-                <tr key={o.id}>
-                  <td>{o.client.name}</td>
-                  <td>{o.articleName}</td>
-                  <td>{dt(o.lastPurchaseAt)}</td>
-                  <td>{dt(o.expectedAt)}</td>
-                  <td>{o.daysLate} d</td>
-                  <td><Badge color={o.status === "CONTACTADA" ? "#dcfce7" : "#fee2e2"}>{o.status === "CONTACTADA" ? "Contactado" : "Em aberto"}</Badge></td>
-                  <td>
-                    <input defaultValue={o.notes ?? ""} placeholder="Observações…" style={{ fontSize: 12, width: 160 }}
-                      onBlur={(e) => e.target.value !== (o.notes ?? "") && act(o.id, { action: "observacao", notes: e.target.value })} />
-                  </td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    {o.status !== "CONTACTADA" && <button className="btn" style={{ fontSize: 12 }} onClick={() => act(o.id, { action: "contactado" })}>Contactado</button>}{" "}
-                    <button className="btn" style={{ fontSize: 12 }} onClick={() => act(o.id, { action: "adiar" })}>Adiar 7 dias</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3 style={{ marginTop: 0, marginBottom: 4 }}>Clientes a contactar</h3>
+        <p style={{ fontSize: 12, color: "var(--color-muted)", margin: "0 0 12px" }}>
+          {data.dataUntil ? `Calculado com as encomendas importadas em Objetivos até ${dt(data.dataUntil)}.` : "Ainda não há encomendas importadas em Objetivos."}
+        </p>
+        {data.clientes.length > 0 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            {([null, "ATRASADO", "QUEBRA", "PARADO"] as (MotivoCliente | null)[]).map((m) => (
+              <button key={m ?? "todos"} type="button" aria-pressed={motivo === m} className={`btn${motivo === m ? "" : " secondary"}`}
+                style={{ fontSize: 12 }} onClick={() => setMotivo(m)}>
+                {m ? MOTIVO[m].label : "Todos"} ({m ? data.clientes.filter((o) => o.reasons.includes(m)).length : data.clientes.length})
+              </button>
+            ))}
+          </div>
+        )}
+        {clientes.length === 0 ? <Empty>Sem clientes a contactar.</Empty> : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="table table-cards" style={{ fontSize: 13 }}>
+              <thead><tr><th>Cliente</th><th>Motivo</th><th>Última encomenda</th>
+                <th title="Em quebra: diferença para o mesmo período do ano passado. Restantes: valor habitual de uma encomenda.">Valor em causa</th>
+                <th>Comercial</th><th>Estado</th><th>Observações</th><th /></tr></thead>
+              <tbody>
+                {clientes.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="Cliente" className="cell-title">
+                      <div>
+                        {nomeCliente(o.client)}
+                        <div style={{ fontSize: 12, color: "var(--color-muted)" }}>{o.client.mobile || o.client.phone || "Sem contacto"}</div>
+                      </div>
+                    </td>
+                    <td data-label="Motivo">
+                      <div style={{ minWidth: 0, whiteSpace: "normal" }}>
+                        {o.reasons.map((m) => (
+                          <div key={m} style={{ marginBottom: 2 }}>
+                            <Badge color={MOTIVO[m].color}>{MOTIVO[m].label}</Badge>{" "}
+                            <span style={{ fontSize: 12 }}>{motivoDetalhe(o, m)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                    <td data-label="Última encomenda">{dt(o.lastOrderAt)}</td>
+                    <td data-label="Valor em causa" style={{ whiteSpace: "nowrap" }}>{eur(o.valueAtStake)}</td>
+                    <td data-label="Comercial">{o.client.comercial ?? <span className="empty-val">Sem comercial</span>}</td>
+                    {seguimento(o)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Artigos em atraso</h3>
+        {data.limitations.map((l) => <div key={l} className="alert" style={{ fontSize: 12, marginBottom: 8 }}>{l}</div>)}
+        {items.length === 0 ? (data.available && <Empty>Sem artigos em atraso.</Empty>) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="table table-cards" style={{ fontSize: 13 }}>
+              <thead><tr><th>Cliente</th><th>Artigo</th><th>Última compra</th><th>Prevista</th><th>Atraso</th><th>Estado</th><th>Observações</th><th /></tr></thead>
+              <tbody>
+                {items.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="Cliente" className="cell-title">{nomeCliente(o.client)}</td>
+                    <td data-label="Artigo">{o.articleName}</td>
+                    <td data-label="Última compra">{dt(o.lastPurchaseAt)}</td>
+                    <td data-label="Prevista">{dt(o.expectedAt)}</td>
+                    <td data-label="Atraso">{o.daysLate} d</td>
+                    {seguimento(o)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

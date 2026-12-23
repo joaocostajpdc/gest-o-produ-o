@@ -7,6 +7,7 @@ import { prisma } from "../config/prisma";
 import { createApp } from "../app";
 import { signToken } from "../middleware/auth";
 import { analyzePurchasePatterns, PurchaseLine } from "../services/clientPurchasePatterns";
+import { analyzeClientOrders } from "../services/clientOpportunities";
 import { importSalesMap, parseSalesMapXls } from "../services/objetivosService";
 
 if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")) {
@@ -76,6 +77,33 @@ async function patternTests() {
     const lines = [...monthly(5).map((l) => ({ ...l, articleKey: "A", articleName: "A" })), ...monthly(50)];
     assert.deepEqual(analyzePurchasePatterns(lines, { today }).map((p) => p.articleKey), ["COLA", "A"]);
   });
+}
+
+// Oportunidades por cliente, só com totais de encomendas (puro)
+async function clientOppTests() {
+  const orders = (days: number[], net = 1000) => days.map((d) => ({ date: daysAgo(d), net }));
+  const reasons = (o: { date: Date; net: number }[]) => analyzeClientOrders(o, today)?.reasons ?? [];
+  await t("cliente dentro do ritmo → sem oportunidade", () => assert.deepEqual(reasons(orders([5, 35, 65, 95])), []));
+  await t("cliente passou o intervalo habitual → Atrasado", () => {
+    const o = analyzeClientOrders(orders([50, 80, 110, 140]), today)!;
+    assert.deepEqual(o.reasons, ["ATRASADO"]);
+    assert.equal(o.valueAtStake, 1000);
+    assert.equal(o.daysSince, 50);
+  });
+  await t("menos 30% do que no ano anterior → Em quebra, com a diferença", () => {
+    const o = analyzeClientOrders([...orders([5, 35, 65], 100), ...orders([370, 400], 1000)], today)!;
+    assert.deepEqual(o.reasons, ["QUEBRA"]);
+    assert.equal(o.valueAtStake, 1700);
+  });
+  await t("quebra ignora valores pequenos e descidas ligeiras", () => {
+    assert.deepEqual(reasons([...orders([5, 35, 65], 10), ...orders([370], 400)]), []);
+    assert.deepEqual(reasons([...orders([5, 35, 65], 250), ...orders([370], 1000)]), []);
+  });
+  await t("compras irregulares e 60 dias sem encomendar → Parado", () => {
+    assert.deepEqual(reasons(orders([70, 75, 180, 190, 330])), ["PARADO"]);
+    assert.deepEqual(reasons(orders([50, 55, 180, 190, 330])), []);
+  });
+  await t("sem encomendas → sem oportunidade", () => assert.equal(analyzeClientOrders([], today), null));
 }
 
 // ---------------------------------------------------------------------------
@@ -229,6 +257,34 @@ async function apiTests() {
       assert.equal(okB.body.status, "ADIADA");
       assert.equal((await call(tb, "/comercial/oportunidades")).body.items.length, 0); // adiada fica escondida
     });
+    await t("oportunidades por cliente: carteira, seguimento e nova encomenda", async () => {
+      const mkOrder = (code: string, n: number, i: number) => ({
+        kind: "ENCOMENDAS", docType: "Encomenda Cliente", docNumber: `OPP/${code}/${i}`, date: new Date(Date.now() - n * day),
+        clientCode: code, clientName: code, gross: 1230, net: 1000, tax: 230, total: 1230,
+      });
+      // um terceiro cliente, sem ficha, define a data até à qual há encomendas
+      await prisma.salesDocument.createMany({
+        data: [mkOrder("999", 0, 0), ...["100", "200"].flatMap((c) => [50, 80, 110, 140].map((n, i) => mkOrder(c, n, i)))],
+      });
+      const get = async (tk: string) => (await call(tk, "/comercial/oportunidades")).body;
+      const a = await get(ta);
+      assert.deepEqual(a.clientes.map((o: any) => [o.clientId, o.reasons]), [[ca.id, ["ATRASADO"]]]);
+      assert.ok(a.items.every((o: any) => o.articleKey !== "cliente"));
+      assert.ok(!/este cliente/.test(a.limitations.join()));
+      assert.equal((await get(tadm)).clientes.length, 2);
+      const id = a.clientes[0].id;
+      assert.equal((await call(tb, `/comercial/oportunidades/${id}`, { method: "PATCH", body: JSON.stringify({ action: "contactado" }) })).status, 404);
+      await call(ta, `/comercial/oportunidades/${id}`, { method: "PATCH", body: JSON.stringify({ action: "contactado", notes: "Liga em janeiro" }) });
+      const again = (await get(ta)).clientes;
+      assert.deepEqual(again.map((o: any) => [o.id, o.status, o.notes]), [[id, "CONTACTADA", "Liga em janeiro"]]);
+      await call(ta, `/comercial/oportunidades/${id}`, { method: "PATCH", body: JSON.stringify({ action: "adiar" }) });
+      assert.equal((await get(ta)).clientes.length, 0);
+      await prisma.salesDocument.create({ data: mkOrder("100", 0, 9) });
+      assert.equal((await get(ta)).clientes.length, 0);
+      assert.equal((await prisma.clientOpportunity.findUniqueOrThrow({ where: { id } })).status, "RESOLVIDA");
+      await prisma.salesDocument.deleteMany({ where: { docNumber: { startsWith: "OPP/" } } });
+      await prisma.clientOpportunity.deleteMany({ where: { articleKey: "cliente" } });
+    });
     await t("O.S.: comercial não abre nem lista OS de outro cliente; admin mantém acesso", async () => {
       const os = (tk: string, path: string) => fetch(base.replace("/clients", "/service-orders") + path, { headers: { Authorization: `Bearer ${tk}` } });
       assert.equal((await os(ta, `/${osB.id}`)).status, 404);
@@ -368,6 +424,7 @@ async function apiTests() {
 
 (async () => {
   await patternTests();
+  await clientOppTests();
   await apiTests();
   console.log(`\n${passed} testes passaram.`);
   await prisma.$disconnect();

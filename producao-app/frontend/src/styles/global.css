@@ -3190,6 +3190,8 @@ tr.fin-row-empty td { color: #98a2b3; }
 .ac-check:focus-visible { outline: 2px solid #4c6fff; outline-offset: 2px; }
 .ac-total td { font-weight: 600; color: #4a5168; border-bottom: 0; background: #fafbfd; }
 .acessos-nota { margin-top: 10px; font-size: 12.5px; }
+.acessos-detalhes { margin-top: 18px; }
+.acessos-detalhes summary { cursor: pointer; font-weight: 600; color: #4a5168; padding: 6px 0; }
 
 /* ===================================================================== */
 /* Planeamento semanal (2026-10-29)                                       */

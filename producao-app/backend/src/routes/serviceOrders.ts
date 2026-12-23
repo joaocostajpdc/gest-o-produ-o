@@ -43,6 +43,10 @@ import { getServiceOrderHistory, logHistoryEvent } from "../services/historyServ
 
 export const serviceOrdersRouter = Router();
 serviceOrdersRouter.use(requireAuth);
+// As OS são usadas por várias áreas: basta ter acesso a uma delas.
+serviceOrdersRouter.use(
+  requireFeature("ordensServico", "lerCodigo", "materialLacagem", "planeamento", "cutPlans", "glassOrders", "compras", "relatorios", "clientesListagem")
+);
 
 // Comerciais só abrem OS dos seus clientes, mesmo pelo URL direto
 // (2026-12-11). Aplica-se a todas as rotas /:id. Administradores e

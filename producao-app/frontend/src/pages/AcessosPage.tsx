@@ -7,22 +7,60 @@ import { AuthUser, FeatureState, UserRole } from "../types";
 
 // ============================================================================
 // Acessos (pedido do utilizador de 2026-10-27: "uma atualização onde eu
-// consiga gerir melhor na app o que cada um tem acesso"). Uma só tabela com
-// cada área/funcionalidade numa linha e cada pessoa numa coluna: um clique dá
-// ou tira o acesso a essa pessoa. Também se lança/recolhe para todos e se
-// muda o perfil. Só o administrador. Usa as rotas que já existiam
-// (/features e /users), por isso não muda nada no servidor.
+// consiga gerir melhor na app o que cada um tem acesso"). Uma tabela com
+// cada parte da Central numa linha e cada pessoa numa coluna: um clique dá
+// ou tira o acesso a essa pessoa. Também se dá/tira a todos e se muda o
+// perfil. Só o administrador.
+// 2026-12-23: o acesso dá-se por partes (páginas e separadores, com os nomes
+// e a ordem do menu); as funcionalidades de detalhe ficam à parte, fechadas.
 // ============================================================================
 
 type U = AuthUser & { active?: boolean };
+type Grupo = { title: string; rows: [key: string, label: string][] };
 
-const GROUPS: { title: string; keys: string[] }[] = [
-  { title: "Produção", keys: ["osSidePanel", "powderStock", "glassOrders", "cutPlans", "etiquetaPainel"] },
-  { title: "Orçamentação e Compras", keys: ["orcamentos", "compras"] },
-  { title: "Equipa e Frota", keys: ["horas", "kmViaturas"] },
-  { title: "Comunicação", keys: ["chat"] },
-  { title: "Financeiro e Gestão", keys: ["financeiro", "financeiroAgenda", "relatorios"] },
-  { title: "Aspeto da Central", keys: ["inicio", "abas", "menuHover"] },
+const PARTES: Grupo[] = [
+  {
+    title: "Produção",
+    rows: [
+      ["ordensServico", "Ordens de Serviço"],
+      ["lerCodigo", "Ler Código"],
+      ["planeamento", "Planeamento Semanal"],
+      ["materialLacagem", "Material em Lacagem"],
+      ["cutPlans", "Otimização de Corte"],
+      ["listagens", "Listagens Imprimíveis"],
+    ],
+  },
+  {
+    title: "Compras",
+    rows: [
+      ["compras", "Resumo de Compras"],
+      ["materialPedir", "Material a Pedir"],
+      ["glassOrders", "Pedidos de Vidros"],
+      ["powderStock", "Pó em Stock"],
+    ],
+  },
+  {
+    title: "Comercial",
+    rows: [
+      ["clientesListagem", "Clientes: Listagem e ficha"],
+      ["clientesAnalytics", "Clientes: Analytics"],
+      ["clientesOportunidades", "Clientes: Oportunidades"],
+      ["prospecao", "Prospeção"],
+      ["orcamentos", "Orçamentos"],
+    ],
+  },
+  { title: "Equipa e Frota", rows: [["horas", "Controlo de Horas"], ["kmViaturas", "Km das Carrinhas"]] },
+  {
+    title: "Gestão",
+    rows: [
+      ["objetivos", "Objetivos"],
+      ["relatorios", "Relatório de Produção"],
+      ["financeiro", "Cheques passados"],
+      ["financeiroAgenda", "Cheques: Calendário e pagamentos"],
+      ["documentos", "Catálogos e Tabelas"],
+    ],
+  },
+  { title: "Comunicação", rows: [["chat", "Chat"]] },
 ];
 
 const ROLE_LABEL: Record<UserRole, string> = {
@@ -39,12 +77,12 @@ function initials(name: string) {
 function estado(f: FeatureState) {
   if (f.restricted) return { label: "Restrito", cls: "restrito", hint: "Só quem escolheres. Nunca abre para todos." };
   if (f.released) return { label: "Todos", cls: "todos", hint: "Disponível para toda a equipa." };
-  return { label: "Em teste", cls: "teste", hint: "Só os administradores e quem escolheres." };
+  return { label: "Escolhidos", cls: "teste", hint: "Só os administradores e quem escolheres." };
 }
 
 export function AcessosPage() {
   const { user } = useAuth();
-  const { features, setReleased, setTesters } = useFeatures();
+  const { features, setAccess } = useFeatures();
   const [users, setUsers] = useState<U[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,9 +103,11 @@ export function AcessosPage() {
   const colunas = pessoa === "todas" ? ativos : ativos.filter((u) => u.id === pessoa);
 
   const byKey = new Map(features.map((f) => [f.key, f]));
-  const conhecidas = new Set(GROUPS.flatMap((g) => g.keys));
-  const outras = features.filter((f) => !conhecidas.has(f.key)).map((f) => f.key);
-  const grupos = outras.length ? [...GROUPS, { title: "Outras", keys: outras }] : GROUPS;
+  const rotulos = new Map(PARTES.flatMap((g) => g.rows));
+  const nome = (f: FeatureState) => rotulos.get(f.key) ?? f.name;
+  const partes = features.filter((f) => rotulos.has(f.key));
+  // As áreas feitas de separadores não aparecem: cada separador tem a sua linha.
+  const detalhes = features.filter((f) => !rotulos.has(f.key) && !f.parts);
 
   if (user?.role !== "ADMINISTRADOR") return <Navigate to="/" replace />;
 
@@ -85,16 +125,24 @@ export function AcessosPage() {
 
   function toggle(f: FeatureState, u: U) {
     const cur = f.testerUserIds ?? [];
+    if (f.released && !f.restricted) {
+      // Está para todos: tirar a uma pessoa passa a parte a "escolhidos",
+      // com todas as outras já marcadas.
+      if (!window.confirm(`Tirar "${nome(f)}" a ${u.name}? As outras pessoas mantêm o acesso, mas quem entrar de novo só o tem se lho deres.`)) return;
+      const outros = ativos.filter((x) => x.role !== "ADMINISTRADOR" && x.id !== u.id).map((x) => x.id);
+      run(`${f.key}:${u.id}`, () => setAccess(f.key, { released: false, testerUserIds: outros }));
+      return;
+    }
     const next = cur.includes(u.id) ? cur.filter((x) => x !== u.id) : [...cur, u.id];
-    run(`${f.key}:${u.id}`, () => setTesters(f.key, next));
+    run(`${f.key}:${u.id}`, () => setAccess(f.key, { testerUserIds: next }));
   }
 
   function toggleTodos(f: FeatureState) {
     const msg = f.released
-      ? `Tirar "${f.name}" a toda a equipa? Fica só para os administradores e para quem estiver escolhido.`
-      : `Lançar "${f.name}" para toda a equipa?`;
+      ? `Tirar "${nome(f)}" a toda a equipa? Fica só para os administradores, até escolheres pessoa a pessoa.`
+      : `Dar "${nome(f)}" a toda a equipa?`;
     if (!window.confirm(msg)) return;
-    run(`${f.key}:todos`, () => setReleased(f.key, !f.released));
+    run(`${f.key}:todos`, () => setAccess(f.key, f.released ? { released: false, testerUserIds: [] } : { released: true }));
   }
 
   function mudarPerfil(u: U, role: UserRole) {
@@ -116,13 +164,122 @@ export function AcessosPage() {
     return (f.testerUserIds ?? []).includes(u.id);
   }
 
+  const tabela = (grupos: Grupo[], total: boolean) => (
+    <div className="card acessos-card">
+      <div className="acessos-scroll">
+        <table className="acessos-table">
+          <thead>
+            <tr>
+              <th className="ac-feat">Parte</th>
+              <th className="ac-estado">Para quem</th>
+              {colunas.map((u) => (
+                <th key={u.id} className="ac-user">
+                  <span className="ac-avatar" aria-hidden="true">{initials(u.name)}</span>
+                  <span className="ac-name">{u.name}</span>
+                  <select
+                    className="ac-role"
+                    value={u.role}
+                    disabled={busy === `perfil:${u.id}` || u.id === user?.id}
+                    onChange={(e) => mudarPerfil(u, e.target.value as UserRole)}
+                    aria-label={`Perfil de ${u.name}`}
+                  >
+                    {(Object.keys(ROLE_LABEL) as UserRole[]).map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABEL[r]}
+                      </option>
+                    ))}
+                  </select>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grupos.map((g) => {
+              const rows = g.rows.map(([k]) => byKey.get(k)).filter(Boolean) as FeatureState[];
+              if (!rows.length) return null;
+              return [
+                <tr key={`g-${g.title}`} className="ac-group">
+                  <td colSpan={2 + colunas.length}>{g.title}</td>
+                </tr>,
+                ...rows.map((f) => {
+                  const st = estado(f);
+                  return (
+                    <tr key={f.key}>
+                      <td className="ac-feat">{nome(f)}</td>
+                      <td className="ac-estado">
+                        <span className={`ac-pill ${st.cls}`} title={st.hint}>{st.label}</span>
+                        {!f.restricted && (
+                          <button
+                            type="button"
+                            className="ac-link"
+                            disabled={!!busy?.startsWith(`${f.key}:`)}
+                            onClick={() => toggleTodos(f)}
+                          >
+                            {f.released ? "Tirar a todos" : "Dar a todos"}
+                          </button>
+                        )}
+                      </td>
+                      {colunas.map((u) => {
+                        const admin = u.role === "ADMINISTRADOR";
+                        const porTodos = !admin && f.released && !f.restricted;
+                        const tem = temAcesso(f, u);
+                        return (
+                          <td key={u.id} className="ac-cell">
+                            <button
+                              type="button"
+                              className={`ac-check${tem ? (admin || porTodos ? " todos" : " sim") : ""}`}
+                              disabled={admin || !!busy?.startsWith(`${f.key}:`)}
+                              aria-pressed={tem}
+                              aria-label={`${nome(f)} — ${u.name}: ${tem ? "tem acesso" : "sem acesso"}`}
+                              title={
+                                admin
+                                  ? "Administrador: vê sempre tudo"
+                                  : porTodos
+                                    ? `Está para todos. Carrega para tirar a ${u.name}`
+                                    : tem
+                                      ? `Tirar acesso a ${u.name}`
+                                      : `Dar acesso a ${u.name}`
+                              }
+                              onClick={() => toggle(f, u)}
+                            >
+                              {tem && (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M5 12.5 10 17 19 7" />
+                                </svg>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                }),
+              ];
+            })}
+            {total && (
+              <tr className="ac-total">
+                <td className="ac-feat">Total de partes</td>
+                <td />
+                {colunas.map((u) => (
+                  <td key={u.id} className="ac-cell">
+                    {partes.filter((f) => temAcesso(f, u)).length}/{partes.length}
+                  </td>
+                ))}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
   return (
     <div className="acessos">
       <div className="page-header">
         <h2>Acessos</h2>
       </div>
       <p className="muted acessos-intro">
-        Cada linha é uma área da Central e cada coluna uma pessoa. Carrega no quadrado para dar ou tirar o acesso a essa pessoa.
+        Cada linha é uma parte da Central (página ou separador) e cada coluna uma pessoa. Carrega no quadrado para dar ou tirar o acesso a essa pessoa.
         Os administradores veem sempre tudo.
       </p>
 
@@ -147,115 +304,17 @@ export function AcessosPage() {
 
       {error && <p className="error-text">{error}</p>}
 
-      <div className="card acessos-card">
-        <div className="acessos-scroll">
-          <table className="acessos-table">
-            <thead>
-              <tr>
-                <th className="ac-feat">Área</th>
-                <th className="ac-estado">Para quem</th>
-                {colunas.map((u) => (
-                  <th key={u.id} className="ac-user">
-                    <span className="ac-avatar" aria-hidden="true">{initials(u.name)}</span>
-                    <span className="ac-name">{u.name}</span>
-                    <select
-                      className="ac-role"
-                      value={u.role}
-                      disabled={busy === `perfil:${u.id}` || u.id === user?.id}
-                      onChange={(e) => mudarPerfil(u, e.target.value as UserRole)}
-                      aria-label={`Perfil de ${u.name}`}
-                    >
-                      {(Object.keys(ROLE_LABEL) as UserRole[]).map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {grupos.map((g) => {
-                const rows = g.keys.map((k) => byKey.get(k)).filter(Boolean) as FeatureState[];
-                if (!rows.length) return null;
-                return [
-                  <tr key={`g-${g.title}`} className="ac-group">
-                    <td colSpan={2 + colunas.length}>{g.title}</td>
-                  </tr>,
-                  ...rows.map((f) => {
-                    const st = estado(f);
-                    const fixo = f.key === "orcamentos";
-                    return (
-                      <tr key={f.key}>
-                        <td className="ac-feat">{f.name}</td>
-                        <td className="ac-estado">
-                          <span className={`ac-pill ${st.cls}`} title={st.hint}>{st.label}</span>
-                          {!f.restricted && !fixo && (
-                            <button
-                              type="button"
-                              className="ac-link"
-                              disabled={busy === `${f.key}:todos`}
-                              onClick={() => toggleTodos(f)}
-                            >
-                              {f.released ? "Recolher" : "Lançar para todos"}
-                            </button>
-                          )}
-                        </td>
-                        {colunas.map((u) => {
-                          const admin = u.role === "ADMINISTRADOR";
-                          const porTodos = !admin && f.released && !f.restricted;
-                          const tem = temAcesso(f, u);
-                          const fixa = admin || porTodos;
-                          const id = `${f.key}:${u.id}`;
-                          return (
-                            <td key={u.id} className="ac-cell">
-                              <button
-                                type="button"
-                                className={`ac-check${tem ? (fixa ? " todos" : " sim") : ""}`}
-                                disabled={fixa || busy === id}
-                                aria-pressed={tem}
-                                aria-label={`${f.name} — ${u.name}: ${tem ? "tem acesso" : "sem acesso"}`}
-                                title={
-                                  admin
-                                    ? "Administrador: vê sempre tudo"
-                                    : porTodos
-                                      ? "Está para todos. Para escolher pessoa a pessoa, recolhe primeiro."
-                                      : tem
-                                        ? `Tirar acesso a ${u.name}`
-                                        : `Dar acesso a ${u.name}`
-                                }
-                                onClick={() => toggle(f, u)}
-                              >
-                                {tem && (
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M5 12.5 10 17 19 7" />
-                                  </svg>
-                                )}
-                              </button>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  }),
-                ];
-              })}
-              <tr className="ac-total">
-                <td className="ac-feat">Total de áreas</td>
-                <td />
-                {colunas.map((u) => (
-                  <td key={u.id} className="ac-cell">
-                    {features.filter((f) => temAcesso(f, u)).length}/{features.length}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {tabela(PARTES, true)}
+
+      {detalhes.length > 0 && (
+        <details className="acessos-detalhes">
+          <summary>Funcionalidades de detalhe e em teste ({detalhes.length})</summary>
+          <p className="muted">Pormenores dentro das páginas e novidades por aprovar. No dia a dia não precisas de mexer aqui.</p>
+          {tabela([{ title: "Detalhes", rows: detalhes.map((f) => [f.key, f.name]) }], false)}
+        </details>
+      )}
       <p className="muted acessos-nota">
-        O que cada perfil pode fazer dentro das áreas de produção (ver, alterar, apagar) está em Utilizadores e Permissões.
+        Em Clientes, cada comercial só vê os clientes que lhe deste em Clientes › Atribuições, mesmo com acesso ao separador.
       </p>
     </div>
   );

@@ -117,6 +117,11 @@ export function HomePage() {
 
   const cutPlans = useFeature("cutPlans");
   const planeamento = useFeature("planeamento");
+  const ordensServico = useFeature("ordensServico");
+  const lerCodigo = useFeature("lerCodigo");
+  const materialLacagem = useFeature("materialLacagem");
+  const listagens = useFeature("listagens");
+  const materialPedir = useFeature("materialPedir");
   const objetivos = useFeature("objetivos");
   const compras = useFeature("compras");
   const glassOrders = useFeature("glassOrders");
@@ -147,12 +152,12 @@ export function HomePage() {
       color: "#1d4ed8",
       soft: "#e8eeff",
       tiles: [
-        { to: "/ordens-servico", title: "Ordens de Serviço", sub: "Lançar OS, prioridades e prazos", icon: icons.os },
+        ...(ordensServico.available ? [{ to: "/ordens-servico", title: "Ordens de Serviço", sub: "Lançar OS, prioridades e prazos", icon: icons.os }] : []),
         ...(planeamento.available ? [{ to: "/planeamento", title: "Planeamento Semanal", sub: "OS, equipas, entregas e lacagens por dia", icon: icons.planeamento }] : []),
-        { to: "/scan", title: "Ler Código", sub: "Entradas e saídas por código", icon: icons.scan },
+        ...(lerCodigo.available ? [{ to: "/scan", title: "Ler Código", sub: "Entradas e saídas por código", icon: icons.scan }] : []),
         ...(cutPlans.available ? [{ to: "/otimizacao-corte", title: "Otimização de Corte", sub: "Mosquiteiras, chapas e perfis", icon: icons.cut }] : []),
-        { to: "/material-lacagem", title: "Material em Lacagem", sub: "O que está fora a lacar", icon: icons.lacagem },
-        { to: "/reports", title: "Listagens Imprimíveis", sub: "Listas para imprimir", icon: icons.listagens },
+        ...(materialLacagem.available ? [{ to: "/material-lacagem", title: "Material em Lacagem", sub: "O que está fora a lacar", icon: icons.lacagem }] : []),
+        ...(listagens.available ? [{ to: "/reports", title: "Listagens Imprimíveis", sub: "Listas para imprimir", icon: icons.listagens }] : []),
       ],
     },
     {
@@ -164,12 +169,12 @@ export function HomePage() {
       soft: "#fdeee5",
       tiles: [
         ...(compras.available ? [{ to: "/compras", title: "Resumo de Compras", sub: "Tudo o que está por pedir", icon: icons.compras }] : []),
-        { to: "/material-a-pedir", title: "Material a Pedir", sub: "Pedidos a fornecedores", icon: icons.pedir },
+        ...(materialPedir.available ? [{ to: "/material-a-pedir", title: "Material a Pedir", sub: "Pedidos a fornecedores", icon: icons.pedir }] : []),
         ...(glassOrders.available ? [{ to: "/pedidos-vidros", title: "Pedidos de Vidros", sub: "Encomendados e a receber", icon: icons.vidros }] : []),
         ...(powderStock.available ? [{ to: "/po-em-stock", title: "Pó em Stock", sub: "Tintas em pó por RAL e local", icon: icons.po }] : []),
       ],
     },
-  ];
+  ].filter((a) => a.tiles.length > 0);
   if (horas.available || kmViaturas.available) {
     areas.push({
       key: "equipa",

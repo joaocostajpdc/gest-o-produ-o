@@ -166,8 +166,9 @@ export function UsersPage() {
       </div>
 
       {matrix && (
-        <div className="card">
-          <h4>Tabela de Permissões por Perfil</h4>
+        <details className="card">
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Detalhe técnico das permissões por perfil</summary>
+          <p className="muted">Para escolher o que cada pessoa vê, usa Acessos.</p>
           <table>
             <thead>
               <tr>
@@ -188,7 +189,7 @@ export function UsersPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </details>
       )}
     </div>
   );

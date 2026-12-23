@@ -4,6 +4,7 @@ import { MaterialRequestStatus } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/permissions";
+import { requireFeature } from "../config/featureReleases";
 import { asyncHandler } from "../utils/asyncHandler";
 
 // ============================================================================
@@ -14,6 +15,8 @@ import { asyncHandler } from "../utils/asyncHandler";
 
 export const materialRequestsRouter = Router();
 materialRequestsRouter.use(requireAuth);
+// O Resumo de Compras também mostra esta lista.
+materialRequestsRouter.use(requireFeature("materialPedir", "compras"));
 
 const createSchema = z.object({
   description: z.string().min(1),

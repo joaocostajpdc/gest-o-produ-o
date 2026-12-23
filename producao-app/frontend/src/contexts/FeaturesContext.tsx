@@ -20,6 +20,7 @@ interface FeaturesContextValue {
   loading: boolean;
   setReleased: (key: string, released: boolean) => Promise<void>;
   setTesters: (key: string, testerUserIds: string[]) => Promise<void>;
+  setAccess: (key: string, access: { released?: boolean; testerUserIds?: string[] }) => Promise<void>;
 }
 
 const FeaturesContext = createContext<FeaturesContextValue | undefined>(undefined);
@@ -43,18 +44,15 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, [user]);
 
-  const setReleased = useCallback(async (key: string, released: boolean) => {
-    const updated = await api.put<FeatureState>(`/features/${key}`, { released });
+  const setAccess = useCallback(async (key: string, access: { released?: boolean; testerUserIds?: string[] }) => {
+    const updated = await api.put<FeatureState>(`/features/${key}`, access);
     setFeatures((prev) => prev.map((f) => (f.key === key ? { ...f, ...updated } : f)));
   }, []);
-
-  const setTesters = useCallback(async (key: string, testerUserIds: string[]) => {
-    const updated = await api.put<FeatureState>(`/features/${key}`, { testerUserIds });
-    setFeatures((prev) => prev.map((f) => (f.key === key ? { ...f, ...updated } : f)));
-  }, []);
+  const setReleased = useCallback((key: string, released: boolean) => setAccess(key, { released }), [setAccess]);
+  const setTesters = useCallback((key: string, testerUserIds: string[]) => setAccess(key, { testerUserIds }), [setAccess]);
 
   return (
-    <FeaturesContext.Provider value={{ features, loading, setReleased, setTesters }}>
+    <FeaturesContext.Provider value={{ features, loading, setReleased, setTesters, setAccess }}>
       {children}
     </FeaturesContext.Provider>
   );

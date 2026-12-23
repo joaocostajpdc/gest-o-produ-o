@@ -5,7 +5,7 @@ import { requirePermission } from "../middleware/permissions";
 import { asyncHandler } from "../utils/asyncHandler";
 import { comparePriority, computePriority, PRIORITY_COLORS, PRIORITY_LABELS } from "../services/priorityService";
 import { streamServiceOrdersPdf } from "../services/pdfReportService";
-import { canUseFeature } from "../config/featureReleases";
+import { canUseFeature, requireFeature } from "../config/featureReleases";
 
 // Acabamento(s) de uma OS, a partir das Características do Produto (uma linha
 // "Acabamento:" por artigo; repetidos só aparecem uma vez).
@@ -68,7 +68,7 @@ async function describeExtraFilters(f: {
 }
 
 export const reportsRouter = Router();
-reportsRouter.use(requireAuth);
+reportsRouter.use(requireAuth, requireFeature("listagens"));
 
 reportsRouter.get(
   "/service-orders",

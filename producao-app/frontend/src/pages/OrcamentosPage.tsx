@@ -1,4 +1,5 @@
-import { Navigate } from "react-router-dom";
+import { useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { useFeature } from "../contexts/FeaturesContext";
 
 // ============================================================================
@@ -11,6 +12,10 @@ import { useFeature } from "../contexts/FeaturesContext";
 
 export function OrcamentosPage() {
   const feature = useFeature("orcamentos");
+  const { search } = useLocation();
+  // ?abrir=<id> abre um orçamento; ?novo=<tipo>&id=<id>&prospeto=<id> cria um a
+  // partir da Prospeção (o id já vem definido: recarregar não duplica).
+  const [initialSearch] = useState(search);
 
   if (feature.loading) return <div className="muted">A carregar...</div>;
   if (!feature.available) return <Navigate to="/" replace />;
@@ -18,7 +23,7 @@ export function OrcamentosPage() {
   return (
     <iframe
       title="Orçamentos"
-      src="/orcamentos-app/index.html"
+      src={`/orcamentos-app/index.html${initialSearch}`}
       style={{
         display: "block",
         width: "100%",

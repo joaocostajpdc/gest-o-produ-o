@@ -54,6 +54,7 @@ export const FEATURES = {
   documentos: "Documentos (catálogos, tabelas de preço, por departamento)",
   homepageCentral: "Homepage Central simplificada por departamentos (Produção, Administrativo, Financeiro, Comercial, Objetivos)",
   clientes: "Clientes: listagem e área comercial com filtros por zona e comercial",
+  prospecao: "Prospeção: potenciais clientes com orçamentos e notas",
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

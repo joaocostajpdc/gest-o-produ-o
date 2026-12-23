@@ -774,8 +774,19 @@ async function initServer(){
     }
     if(b.empresa) S.E=Object.assign(clone(DEFAULT_E),clone(b.empresa));
     S.quotes=(b.orcamentos||[]).sort((x,y)=>(y.criado||0)-(x.criado||0)); S.ready=true; $("#banner").hidden=true;
-    brand(); render();
+    brand(); render(); await abrirDoEndereco();
   }catch(e){ showBanner(e.code==="sem acesso"? "Não tem acesso aos Orçamentos." : "Não foi possível carregar os orçamentos ("+e.code+"). Recarregue a página."); }
+}
+/* Chamado pela Prospeção: ?abrir=<id> ou ?novo=<tipo>&id=<id>&prospeto=<id> (2026-12-23). */
+async function abrirDoEndereco(){
+  const u=new URLSearchParams(location.search), id=u.get("abrir")||u.get("id"), tipo=u.get("novo"), pid=u.get("prospeto");
+  if(!id) return;
+  if(S.quotes.some(q=>q.id===id)) return abrir(id);
+  if(!pid||!["chapas","paineis"].includes(tipo)){ toast("Orçamento não encontrado."); return; }
+  const t=token(); const r=await fetch("/api/prospects/"+encodeURIComponent(pid),{headers:t?{Authorization:"Bearer "+t}:{}}).catch(()=>null);
+  if(!r||!r.ok){ toast("Não foi possível abrir o contacto da Prospeção."); return; }
+  const p=await r.json();
+  novo(tipo,{id,prospectId:p.id,cliente:{nome:p.name||"",nif:p.taxNumber||"",morada:"",contacto:p.phone||p.contactName||"",email:p.email||""}});
 }
 async function refreshLista(){
   if(!S.db||document.hidden) return;
@@ -1004,10 +1015,11 @@ function linhaPainel(prev){ const p=prev||{}; return {id:uid(),tipo:p.tipo||"Lis
 function linhaRev(tipo,prev,k){ const T=REV[tipo]; const m=T.modelos.find(x=>x.k===(k||(prev&&prev.modelo)))||T.modelos[0];
   if(prev&&!k){ const n=clone(prev); n.id=uid(); n.larg=""; n.alt=""; n.qt=1; n.custo=""; n.nota=false; delete n.texto; return n; }
   return {id:uid(),modelo:m.k,produto:m.produto,caixa:m.caixa||"",des:m.des,specs:m.specs,larg:"",alt:"",qt:1,custo:m.pc!=null?m.pc:"",custoModo:"m2",minM2:"",margem:""}; }
-function novo(tipo){ if(S.dirty) saveQuote();
+function novo(tipo,extra){ if(S.dirty) saveQuote();
   const q={id:uid(),num:proximoNum(),tipo,estado:"Em orçamento",criado:Date.now(),data:hoje(),criadoNome:S.userName||"",cliente:{nome:"",nif:"",morada:"",contacto:"",email:""},obra:"",
     margem:num(S.P.margem),desconto:0,notas:"",validade:num(S.P.validadeDias)||30,desenhos:[],
     linhas:[tipo==="chapas"?linhaChapa():REV[tipo]?linhaRev(tipo):linhaPainel()], mostrar:"linha", job:{custoForn:"",moMin:num(S.P.moMinChapasDefault),transporte:0,outros:0,embalagem:true,override:{},overrideCortes:{},formatos:clone(S.P.formatos)}};
+  if(extra) Object.assign(q,extra);
   S.cur=q; S.dirty=true; saveQuote(); go("editor"); }
 function abrir(id){ const q=S.quotes.find(x=>x.id===id); if(!q) return; S.cur=clone(q); S.cur.job ||= {}; S.cur.desenhos ||= []; S.dirty=false; go("editor"); }
 function duplicar(id){ const q=S.quotes.find(x=>x.id===id); if(!q) return; const n=clone(q); n.id=uid(); n.num=proximoNum(); n.criado=Date.now(); n.data=hoje(); n.estado="Em orçamento"; S.cur=n; S.dirty=true; saveQuote(); go("editor"); toast("Duplicado como "+n.num); }

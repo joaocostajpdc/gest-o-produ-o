@@ -280,6 +280,16 @@ function IconBriefcase(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+// Ícone da "Prospeção" (pessoa com +).
+function IconUserPlus(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="10" cy="8" r="4" />
+      <path d="M3 20a7 7 0 0 1 14 0M19 8v6M16 11h6" />
+    </svg>
+  );
+}
+
 // Ícone dos "Avisos Semanais" (envelope), diferente do Telegram.
 function IconMail(props: SVGProps<SVGSVGElement>) {
   return (
@@ -364,6 +374,7 @@ export function Layout() {
   const relatorios = useFeature("relatorios");
   const documentos = useFeature("documentos");
   const clientesFt = useFeature("clientes");
+  const prospecao = useFeature("prospecao");
   // Chat interno (2026-10-24): contador de mensagens por ler no menu.
   const chat = useFeature("chat");
   const [chatUnread, setChatUnread] = useState(0);
@@ -548,12 +559,18 @@ export function Layout() {
             </NavGroup>
           )}
 
-          {(orcamentos.available || clientesFt.available) && (
+          {(orcamentos.available || clientesFt.available || prospecao.available) && (
             <NavGroup id="comercial" label="Comercial">
               {clientesFt.available && (
                 <NavLink to="/clientes">
                   <IconBriefcase /> Clientes
                   {emTeste(clientesFt) && <TestBadge />}
+                </NavLink>
+              )}
+              {prospecao.available && (
+                <NavLink to="/prospecao">
+                  <IconUserPlus /> Prospeção
+                  {!prospecao.released && <TestBadge />}
                 </NavLink>
               )}
               {orcamentos.available && (

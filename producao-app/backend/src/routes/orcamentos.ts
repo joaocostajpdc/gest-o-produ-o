@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { requireFeature } from "../config/featureReleases";
 import { asyncHandler } from "../utils/asyncHandler";
+import { scopedProspect } from "../services/prospectAccess";
 
 // ============================================================================
 // Orçamentos de chapas quinadas e painéis (pedido do utilizador de
@@ -146,6 +147,10 @@ orcamentosRouter.put(
     // O pedido de autorização só muda pelas rotas próprias (abaixo).
     if (stored && stored.pedidoAut !== undefined) rest.pedidoAut = stored.pedidoAut;
     else delete rest.pedidoAut;
+    // A ligação à prospeção só se escolhe ao criar; depois muda na ficha (routes/prospects.ts).
+    const prospectId = stored ? stored.prospectId : rest.prospectId;
+    delete rest.prospectId;
+    if (typeof prospectId === "string" && (stored || (await scopedProspect(req.user, prospectId)))) rest.prospectId = prospectId;
     if (!isAdmin(req)) await aplicarBloqueio(rest, stored);
     const data = rest as Prisma.InputJsonValue;
     await prisma.orcamento.upsert({ where: { id }, create: { id, data }, update: { data } });
@@ -162,7 +167,7 @@ orcamentosRouter.patch(
     if (!ID_RE.test(id) || !isObject(req.body)) return res.status(400).json({ error: "Dados inválidos." });
     const row = await prisma.orcamento.findUnique({ where: { id } });
     if (!row) return res.status(404).json({ error: "Orçamento não encontrado." });
-    const { id: _ignored, pedidoAut: _p, ...rest } = req.body as Record<string, unknown>;
+    const { id: _ignored, pedidoAut: _p, prospectId: _pr, ...rest } = req.body as Record<string, unknown>;
     if (!isAdmin(req)) {
       delete rest.margem;
       delete rest.desconto;

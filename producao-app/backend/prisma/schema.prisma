@@ -942,6 +942,45 @@ model ClientNote {
   @@map("client_notes")
 }
 
+// Prospeção comercial (2026-12-23): potenciais clientes que ainda não existem
+// no Goldylocks. Os orçamentos ligam-se por orcamentos.data.prospectId.
+model Prospect {
+  id           String    @id @default(cuid())
+  name         String
+  taxNumber    String?
+  contactName  String?
+  email        String?
+  phone        String?
+  zone         String?
+  source       String?
+  status       String    @default("NOVO") // NOVO | CONTACTADO | VISITA | PROPOSTA | GANHO | PERDIDO
+  nextAction   String?
+  nextActionAt DateTime? @db.Date
+  ownerId      String // utilizador responsável (comercial ou administrador)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  notes ProspectNote[]
+
+  @@index([ownerId])
+  @@map("prospects")
+}
+
+model ProspectNote {
+  id         String   @id @default(cuid())
+  prospectId String
+  prospect   Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  authorId   String?
+  authorName String
+  content    String   @db.Text
+  pinned     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([prospectId])
+  @@map("prospect_notes")
+}
+
 // Documentos anexados à ficha de cliente (ex.: ficha de abertura).
 model ClientFile {
   id             String   @id @default(cuid())

@@ -20,6 +20,7 @@ const SECTIONS: [string, string][] = [
   ["/pedidos-vidros", "Compras"],
   ["/po-em-stock", "Compras"],
   ["/clientes", "Comercial"],
+  ["/prospecao", "Comercial"],
   ["/orcamentos", "Comercial"],
   ["/controlo-horas", "Equipa e Frota"],
   ["/km-carrinhas", "Equipa e Frota"],

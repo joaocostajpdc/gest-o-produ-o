@@ -134,6 +134,7 @@ export function HomePage() {
   const abas = useFeature("abas");
   const documentos = useFeature("documentos");
   const clientesFt = useFeature("clientes");
+  const prospecao = useFeature("prospecao");
   const chat = useFeature("chat");
   const [chatUnread, setChatUnread] = useState(0);
   useEffect(() => {
@@ -191,7 +192,7 @@ export function HomePage() {
   }
   // Comercial (reorganização 2026-12-11): Clientes e Orçamentos juntos,
   // com o mesmo nome que no menu lateral.
-  if (orcamentos.available || clientesFt.available) {
+  if (orcamentos.available || clientesFt.available || prospecao.available) {
     areas.push({
       key: "comercial",
       title: "Comercial",
@@ -201,6 +202,7 @@ export function HomePage() {
       soft: "#e3f5ee",
       tiles: [
         ...(clientesFt.available ? [{ to: "/clientes", title: "Clientes", sub: "Ficha, notas e oportunidades", icon: areaIcons.equipa }] : []),
+        ...(prospecao.available ? [{ to: "/prospecao", title: "Prospeção", sub: "Potenciais clientes, orçamentos e notas", icon: areaIcons.equipa }] : []),
         ...(orcamentos.available ? [{ to: "/orcamentos", title: "Orçamentos", sub: "Painéis e chapas quinadas", icon: icons.orcamentos }] : []),
       ],
     });

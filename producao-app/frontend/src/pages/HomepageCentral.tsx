@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../contexts/AuthContext";
+import { canManageUsers, useAuth } from "../contexts/AuthContext";
 import { useFeature, useFeatures } from "../contexts/FeaturesContext";
 import { api } from "../api/client";
 
@@ -29,6 +29,8 @@ const icons = {
   financeiro: <svg width={34} height={34} {...sv}><rect x="2.5" y="6" width="19" height="13" rx="2"/><path d="M2.5 10h19M6.5 15h4"/></svg>,
   comercial:  <svg width={34} height={34} {...sv}><path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/><path d="M9 11h6"/></svg>,
   objetivos:  <svg width={34} height={34} {...sv}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/></svg>,
+  compras:    <svg width={34} height={34} {...sv}><path d="M3 4h2l2.5 11h11L21 7H7"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>,
+  gestao:     <svg width={34} height={34} {...sv}><path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 8v9M19 5v12"/></svg>,
   targetSm:   <svg width={18} height={18} {...sv} viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/></svg>,
   osSm:       <svg width={18} height={18} {...sv} viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg>,
   plan:       <svg width={18} height={18} {...sv} viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>,
@@ -137,7 +139,9 @@ const WIDGET_REGISTRY: WidgetMeta[] = [
   { id: "material",    label: "Material em atraso",           icon: icons.material,  color: "#dc2626", defaultOn: true  },
 ];
 
-const DEFAULT_ORDER: WidgetId[] = ["os", "objetivos", "planeamento", "atalhos", "material"];
+// "atalhos" saiu da ordem por omissão (2026-12-24): as Áreas já fazem isso.
+// Quem o tem guardado continua a vê-lo; pode juntá-lo em Personalizar.
+const DEFAULT_ORDER: WidgetId[] = ["os", "objetivos", "planeamento", "material"];
 
 function loadConfig(userId: string, availableFeatures: Set<string>): WidgetId[] {
   try {
@@ -628,14 +632,11 @@ function CustomizePanel({ activeIds, availableFeatures, onAdd, onClose }: Custom
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
-interface Dept { key: string; label: string; desc?: string; to: string; icon: React.ReactNode; color: string; soft: string; dashed?: boolean }
 
 export function HomepageCentral() {
   const { user } = useAuth();
   const objetivos = useFeature("objetivos");
   const tem = useAcessos();
-  // Cada área abre na primeira página a que a pessoa tem acesso.
-  const primeira = (opcoes: [string, string][]) => opcoes.find(([k]) => tem(k))?.[1];
 
   const firstName = user?.name?.split(" ")[0];
 
@@ -674,19 +675,45 @@ export function HomepageCentral() {
   const handleRemove = (id: WidgetId) => persistOrder(widgetOrder.filter((w) => w !== id));
   const handleAdd    = (id: WidgetId) => { persistOrder([...widgetOrder, id]); };
 
-  const to = {
-    producao: primeira([["ordensServico", "/ordens-servico"], ["planeamento", "/planeamento"], ["lerCodigo", "/scan"], ["cutPlans", "/otimizacao-corte"], ["materialLacagem", "/material-lacagem"], ["listagens", "/reports"]]),
-    administrativo: primeira([["horas", "/controlo-horas"], ["kmViaturas", "/km-carrinhas"]]),
-    financeiro: primeira([["financeiro", "/financeiro"]]),
-    comercial: primeira([["clientes", "/clientes"], ["prospecao", "/prospecao"], ["orcamentos", "/orcamentos"]]),
-  };
-  const depts: Dept[] = [
-    ...(to.producao ? [{ key: "producao",       label: "Produção",      desc: "Ordens de serviço, planeamento e lacagem", to: to.producao, icon: icons.producao,  color: "#1d4ed8", soft: "#e8eeff" }] : []),
-    ...(to.administrativo ? [{ key: "administrativo", label: "Administrativo", desc: "Horas da equipa e carrinhas", to: to.administrativo, icon: icons.admin,     color: "#be185d", soft: "#fce7f3" }] : []),
-    ...(to.financeiro ? [{ key: "financeiro",     label: "Financeiro",     desc: "Cheques e pagamentos", to: to.financeiro,     icon: icons.financeiro, color: "#0f766e", soft: "#ccfbf1" }] : []),
-    ...(to.comercial ? [{ key: "comercial",      label: "Comercial",      desc: "Clientes e orçamentos", to: to.comercial,     icon: icons.comercial,  color: "#b45309", soft: "#fef3c7" }] : []),
-    ...(objetivos.available ? [{ key: "objetivos", label: "Objetivos", desc: "Faturação e encomendas do período", to: "/objetivos", icon: icons.objetivos, color: "#16309e", soft: "#eef1ff", dashed: true }] : []),
+  // Áreas iguais às do menu lateral (2026-12-24): cada cartão lista as
+  // páginas dessa área a que a pessoa tem acesso; áreas sem nenhuma não
+  // aparecem.
+  const isAdmin = canManageUsers(user?.role);
+  const areaDefs: { key: string; label: string; icon: React.ReactNode; color: string; pages: [string | null, string, string][] }[] = [
+    { key: "producao", label: "Produção", icon: icons.producao, color: "#1d4ed8", pages: [
+      ["ordensServico", "Ordens de Serviço", "/ordens-servico"],
+      ["planeamento", "Planeamento Semanal", "/planeamento"],
+      ["lerCodigo", "Ler Código", "/scan"],
+      ["materialLacagem", "Material em Lacagem", "/material-lacagem"],
+      ["cutPlans", "Otimização de Corte", "/otimizacao-corte"],
+      ["listagens", "Listagens Imprimíveis", "/reports"],
+    ] },
+    { key: "compras", label: "Compras", icon: icons.compras, color: "#7c3aed", pages: [
+      ["compras", "Resumo de Compras", "/compras"],
+      ["materialPedir", "Material a Pedir", "/material-a-pedir"],
+      ["glassOrders", "Pedidos de Vidros", "/pedidos-vidros"],
+      ["powderStock", "Pó em Stock", "/po-em-stock"],
+    ] },
+    { key: "comercial", label: "Comercial", icon: icons.comercial, color: "#b45309", pages: [
+      ["clientes", "Clientes", "/clientes"],
+      ["prospecao", "Prospeção", "/prospecao"],
+      ["orcamentos", "Orçamentos", "/orcamentos"],
+    ] },
+    { key: "equipa", label: "Equipa e Frota", icon: icons.admin, color: "#be185d", pages: [
+      ["horas", "Controlo de Horas", "/controlo-horas"],
+      ["kmViaturas", "Km das Carrinhas", "/km-carrinhas"],
+    ] },
+    { key: "gestao", label: "Gestão", icon: icons.gestao, color: "#0f766e", pages: [
+      ["objetivos", "Objetivos", "/objetivos"],
+      ["relatorios", "Relatório de Produção", "/relatorios"],
+      [isAdmin ? null : "__nunca__", "Dashboard de Gestão", "/admin"],
+      ["financeiro", "Cheques passados", "/financeiro"],
+      ["documentos", "Catálogos e Tabelas", "/documentos"],
+    ] },
   ];
+  const areas = areaDefs
+    .map((a) => ({ ...a, pages: a.pages.filter(([k]) => k === null || tem(k)) }))
+    .filter((a) => a.pages.length > 0);
 
   return (
     <div className="hc">
@@ -703,22 +730,26 @@ export function HomepageCentral() {
 
       <div className="hc-section-title">Áreas</div>
 
-      {/* ── Departamentos ── */}
-      <nav className="hc-depts" aria-label="Departamentos">
-        {depts.map((d) => (
-          <Link
-            key={d.key}
-            to={d.to}
-            className={`hc-dept${d.dashed ? " hc-dept--dashed" : ""}`}
-            style={{ "--dc": d.color, "--ds": d.soft } as React.CSSProperties}
-          >
-            <span className="hc-dept-icon">{d.icon}</span>
-            <span className="hc-dept-text">
-              <span className="hc-dept-label">{d.label}</span>
-              {d.desc && <span className="hc-dept-desc">{d.desc}</span>}
-            </span>
-            <span className="hc-dept-arrow" aria-hidden="true">›</span>
-          </Link>
+      {/* ── Áreas (como o menu lateral) ── */}
+      <nav className="hc-areas" aria-label="Áreas">
+        {areas.map((a) => (
+          <section key={a.key} className="hc-area" style={{ "--dc": a.color } as React.CSSProperties}>
+            <Link to={a.pages[0][2]} className="hc-area-head">
+              <span className="hc-area-icon">{a.icon}</span>
+              <span className="hc-area-label">{a.label}</span>
+              <span className="hc-area-count">{a.pages.length}</span>
+            </Link>
+            <ul className="hc-area-pages">
+              {a.pages.map(([, label, to]) => (
+                <li key={to}>
+                  <Link to={to}>
+                    <span>{label}</span>
+                    <span className="hc-area-arrow" aria-hidden="true">›</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
       </nav>
 
@@ -989,6 +1020,23 @@ export function HomepageCentral() {
         .hw-atalho { border-radius:3px; background:#f6f7f9; color:var(--color-text,#1a2033); border:1px solid var(--color-border,#d9dde3); border-left:3px solid var(--ac); justify-content:flex-start; text-align:left; padding:9px 10px; }
         .hw-atalho:hover { transform:none; background:#eef3fb; }
         .hc-customize-panel, .hc-customize-item, .hc-widgets-empty { border-radius:4px; }
+
+        /* ── Áreas como no menu (2026-12-24) ── */
+        .hc-areas { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; align-items:stretch; }
+        .hc-area { background:#fff; border:1px solid var(--color-border,#d9dde3); border-top:3px solid var(--dc); border-radius:4px; display:flex; flex-direction:column; }
+        .hc-area-head { display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid #e6e9ee; text-decoration:none; color:var(--color-text,#1a2033); }
+        .hc-area-head:hover { background:#f8fafc; }
+        .hc-area-icon { display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:4px; color:var(--dc); background:color-mix(in srgb,var(--dc) 10%,transparent); flex-shrink:0; }
+        .hc-area-icon svg { width:18px; height:18px; }
+        .hc-area-label { font-size:13.5px; font-weight:700; flex:1; }
+        .hc-area-count { font-size:11px; font-weight:700; color:#6b7685; background:#f1f3f6; border-radius:3px; padding:1px 6px; }
+        .hc-area-pages { list-style:none; margin:0; padding:4px 0 6px; }
+        .hc-area-pages a { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 12px; font-size:13px; color:#3d4757; text-decoration:none; }
+        .hc-area-pages a:hover { background:#eef3fb; color:var(--color-primary,#1a4480); }
+        .hc-area-arrow { color:#a0a8b5; font-size:16px; line-height:1; }
+        .hc-area-pages a:hover .hc-area-arrow { color:var(--dc); }
+        .hc-grid { grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); grid-auto-flow:row dense; align-items:stretch; }
+        .hw { height:100%; }
 
         /* ── Dark mode ── */
         @media (prefers-color-scheme:dark) {

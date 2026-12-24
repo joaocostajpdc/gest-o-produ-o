@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { canManageUsers, useAuth } from "../contexts/AuthContext";
+import { IconCadeado } from "../components/AccessRequests";
 import { useFeature, useFeatures } from "../contexts/FeaturesContext";
 import { api } from "../api/client";
 
@@ -676,9 +677,11 @@ export function HomepageCentral() {
   const handleAdd    = (id: WidgetId) => { persistOrder([...widgetOrder, id]); };
 
   // Áreas iguais às do menu lateral (2026-12-24): cada cartão lista as
-  // páginas dessa área a que a pessoa tem acesso; áreas sem nenhuma não
-  // aparecem.
+  // páginas dessa área.
   const isAdmin = canManageUsers(user?.role);
+  // Partes sem acesso também aparecem, com cadeado, para se poder pedir.
+  const { features } = useFeatures();
+  const visivel = (key: string) => features.some((f) => f.key === key && (f.available || f.part));
   const areaDefs: { key: string; label: string; icon: React.ReactNode; color: string; pages: [string | null, string, string][] }[] = [
     { key: "producao", label: "Produção", icon: icons.producao, color: "#1d4ed8", pages: [
       ["ordensServico", "Ordens de Serviço", "/ordens-servico"],
@@ -712,7 +715,7 @@ export function HomepageCentral() {
     ] },
   ];
   const areas = areaDefs
-    .map((a) => ({ ...a, pages: a.pages.filter(([k]) => k === null || tem(k)) }))
+    .map((a) => ({ ...a, pages: a.pages.filter(([k]) => k === null || visivel(k)) }))
     .filter((a) => a.pages.length > 0);
 
   return (
@@ -734,17 +737,17 @@ export function HomepageCentral() {
       <nav className="hc-areas" aria-label="Áreas">
         {areas.map((a) => (
           <section key={a.key} className="hc-area" style={{ "--dc": a.color } as React.CSSProperties}>
-            <Link to={a.pages[0][2]} className="hc-area-head">
+            <Link to={(a.pages.find(([k]) => k === null || tem(k)) ?? a.pages[0])[2]} className="hc-area-head">
               <span className="hc-area-icon">{a.icon}</span>
               <span className="hc-area-label">{a.label}</span>
               <span className="hc-area-count">{a.pages.length}</span>
             </Link>
             <ul className="hc-area-pages">
-              {a.pages.map(([, label, to]) => (
+              {a.pages.map(([k, label, to]) => (
                 <li key={to}>
                   <Link to={to}>
                     <span>{label}</span>
-                    <span className="hc-area-arrow" aria-hidden="true">›</span>
+                    {k !== null && !tem(k) ? <IconCadeado /> : <span className="hc-area-arrow" aria-hidden="true">›</span>}
                   </Link>
                 </li>
               ))}

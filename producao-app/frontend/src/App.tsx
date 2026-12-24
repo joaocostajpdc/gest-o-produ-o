@@ -4,6 +4,7 @@ import { Layout } from "./components/Layout";
 import { LoginPage } from "./pages/LoginPage";
 import { FeaturesProvider } from "./contexts/FeaturesContext";
 import { protectedRoutes } from "./appRoutes";
+import { AccessRequestsProvider, PedidosAviso } from "./components/AccessRequests";
 
 function ProtectedArea() {
   const { user, loading } = useAuth();
@@ -11,7 +12,10 @@ function ProtectedArea() {
   if (!user) return <Navigate to="/login" replace />;
   return (
     <FeaturesProvider>
-      <Layout />
+      <AccessRequestsProvider>
+        <Layout />
+        <PedidosAviso />
+      </AccessRequestsProvider>
     </FeaturesProvider>
   );
 }

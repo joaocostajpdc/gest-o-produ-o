@@ -2,6 +2,7 @@ import { ReactNode, SVGProps, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { canManageConfig, canManageUsers, useAuth } from "../contexts/AuthContext";
 import { useFeature } from "../contexts/FeaturesContext";
+import { IconCadeado, useAccessRequests } from "./AccessRequests";
 import { ScanOrderHost } from "./ScanOrderPopup";
 import { api } from "../api/client";
 import { FeatureTestBanner } from "./FeatureTestBanner";
@@ -345,6 +346,7 @@ function initials(name?: string) {
 
 export function Layout() {
   const { user, logout } = useAuth();
+  const pedidosAcesso = useAccessRequests().pending.length;
   // "Teste" só enquanto ninguém além do administrador tem acesso: dar uma
   // parte a algumas pessoas (Acessos, 2026-12-23) já não é estar em teste.
   const emTeste = (f: { released: boolean; testerUserIds: string[] }) =>
@@ -486,129 +488,147 @@ export function Layout() {
               {emTeste(inicio) && <TestBadge />}
             </NavLink>
           )}
-          {chat.available && (
+          {chat.visible && (
             <NavLink to="/chat">
               <IconChat /> Chat
               {chatUnread > 0 && <span className="badge" style={{ marginLeft: "auto", background: "#dc2626", fontSize: 10.5, padding: "1px 7px" }}>{chatUnread}</span>}
               {emTeste(chat) && <TestBadge />}
+              {chat.locked && <IconCadeado />}
             </NavLink>
           )}
 
-          {(ordensServico.available || lerCodigo.available || planeamento.available || materialLacagem.available || cutPlans.available || listagens.available) && (
+          {(ordensServico.visible || lerCodigo.visible || planeamento.visible || materialLacagem.visible || cutPlans.visible || listagens.visible) && (
             <NavGroup id="producao" label="Produção">
-              {ordensServico.available && (
+              {ordensServico.visible && (
                 <NavLink to={inicio.available ? "/ordens-servico" : "/"} end>
                   <IconClipboard /> Ordens de Serviço
+                  {ordensServico.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {lerCodigo.available && (
+              {lerCodigo.visible && (
                 <NavLink to="/scan">
                   <IconScan /> Ler Código
+                  {lerCodigo.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {planeamento.available && (
+              {planeamento.visible && (
                 <NavLink to="/planeamento">
                   <IconCalendar /> Planeamento Semanal
                   {emTeste(planeamento) && <TestBadge />}
+                  {planeamento.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {materialLacagem.available && (
+              {materialLacagem.visible && (
                 <NavLink to="/material-lacagem">
                   <IconDroplet /> Material em Lacagem
+                  {materialLacagem.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {cutPlans.available && (
+              {cutPlans.visible && (
                 <NavLink to="/otimizacao-corte">
                   <IconCut /> Otimização de Corte
                   {emTeste(cutPlans) && <TestBadge />}
+                  {cutPlans.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {listagens.available && (
+              {listagens.visible && (
                 <NavLink to="/reports">
                   <IconPrinter /> Listagens Imprimíveis
+                  {listagens.locked && <IconCadeado />}
                 </NavLink>
               )}
             </NavGroup>
           )}
 
-          {(compras.available || materialPedir.available || glassOrders.available || powderStock.available) && (
+          {(compras.visible || materialPedir.visible || glassOrders.visible || powderStock.visible) && (
             <NavGroup id="compras" label="Compras">
-              {compras.available && (
+              {compras.visible && (
                 <NavLink to="/compras" end>
                   <IconCart /> Resumo de Compras
                   {emTeste(compras) && <TestBadge />}
+                  {compras.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {materialPedir.available && (
+              {materialPedir.visible && (
                 <NavLink to="/material-a-pedir">
                   <IconShoppingCart /> Material a Pedir
+                  {materialPedir.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {glassOrders.available && (
+              {glassOrders.visible && (
                 <NavLink to="/pedidos-vidros">
                   <IconGlass /> Pedidos de Vidros
                   {emTeste(glassOrders) && <TestBadge />}
+                  {glassOrders.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {powderStock.available && (
+              {powderStock.visible && (
                 <NavLink to="/po-em-stock">
                   <IconPaintBucket /> Pó em Stock
                   {emTeste(powderStock) && <TestBadge />}
+                  {powderStock.locked && <IconCadeado />}
                 </NavLink>
               )}
             </NavGroup>
           )}
 
-          {(orcamentos.available || clientesFt.available || prospecao.available) && (
+          {(orcamentos.visible || clientesFt.visible || prospecao.visible) && (
             <NavGroup id="comercial" label="Comercial">
-              {clientesFt.available && (
+              {clientesFt.visible && (
                 <NavLink to="/clientes">
                   <IconBriefcase /> Clientes
                   {emTeste(clientesFt) && <TestBadge />}
+                  {clientesFt.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {prospecao.available && (
+              {prospecao.visible && (
                 <NavLink to="/prospecao">
                   <IconUserPlus /> Prospeção
-                  {!prospecao.released && <TestBadge />}
+                  {emTeste(prospecao) && <TestBadge />}
+                  {prospecao.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {orcamentos.available && (
+              {orcamentos.visible && (
                 <NavLink to="/orcamentos">
                   <IconFileText /> Orçamentos
+                  {orcamentos.locked && <IconCadeado />}
                 </NavLink>
               )}
             </NavGroup>
           )}
 
-          {(horas.available || kmViaturas.available) && (
+          {(horas.visible || kmViaturas.visible) && (
             <NavGroup id="equipa" label="Equipa e Frota">
-              {horas.available && (
+              {horas.visible && (
                 <NavLink to="/controlo-horas">
                   <IconClock /> Controlo de Horas
                   {emTeste(horas) && <TestBadge />}
+                  {horas.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {kmViaturas.available && (
+              {kmViaturas.visible && (
                 <NavLink to="/km-carrinhas">
                   <IconVan /> Km das Carrinhas
                   {emTeste(kmViaturas) && <TestBadge />}
+                  {kmViaturas.locked && <IconCadeado />}
                 </NavLink>
               )}
             </NavGroup>
           )}
 
-          {(objetivos.available || relatorios.available || financeiro.available || documentos.available || canManageUsers(user?.role)) && (
+          {(objetivos.visible || relatorios.visible || financeiro.visible || documentos.visible || canManageUsers(user?.role)) && (
             <NavGroup id="gestao" label="Gestão">
-              {objetivos.available && (
+              {objetivos.visible && (
                 <NavLink to="/objetivos">
                   <IconTarget /> Objetivos
                   {emTeste(objetivos) && <TestBadge />}
+                  {objetivos.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {relatorios.available && (
+              {relatorios.visible && (
                 <NavLink to="/relatorios">
                   <IconChart /> Relatório de Produção
+                  {relatorios.locked && <IconCadeado />}
                 </NavLink>
               )}
               {canManageUsers(user?.role) && (
@@ -616,15 +636,17 @@ export function Layout() {
                   <IconChartBar /> Dashboard de Gestão
                 </NavLink>
               )}
-              {financeiro.available && (
+              {financeiro.visible && (
                 <NavLink to="/financeiro">
                   <IconWallet /> Cheques passados
+                  {financeiro.locked && <IconCadeado />}
                 </NavLink>
               )}
-              {documentos.available && (
+              {documentos.visible && (
                 <NavLink to="/documentos">
                   <IconFolder /> Catálogos e Tabelas
                   {emTeste(documentos) && <TestBadge />}
+                  {documentos.locked && <IconCadeado />}
                 </NavLink>
               )}
             </NavGroup>
@@ -655,6 +677,7 @@ export function Layout() {
                   </NavLink>
                   <NavLink to="/acessos">
                     <IconKey /> Acessos
+                    {pedidosAcesso > 0 && <span className="badge" style={{ marginLeft: "auto", background: "#dc2626", fontSize: 10.5, padding: "1px 7px" }}>{pedidosAcesso}</span>}
                   </NavLink>
                   <NavLink to="/avisos-telegram">
                     <IconSend /> Avisos Telegram

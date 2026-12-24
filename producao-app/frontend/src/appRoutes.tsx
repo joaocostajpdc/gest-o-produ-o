@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Route } from "react-router-dom";
 import { useFeature } from "./contexts/FeaturesContext";
+import { AcessoNegado } from "./components/AccessRequests";
 import { ServiceOrdersListPage } from "./pages/ServiceOrdersListPage";
 import { ServiceOrderDetailPage } from "./pages/ServiceOrderDetailPage";
 import { ProductsPage } from "./pages/ProductsPage";
@@ -52,11 +53,7 @@ function Parte({ k, children }: { k: string; children: ReactNode }) {
   const f = useFeature(k);
   if (f.loading) return null;
   if (f.available) return <>{children}</>;
-  return (
-    <div className="card">
-      <p className="muted" style={{ margin: 0 }}>Não tens acesso a esta área. Escolhe outra no menu ou pede acesso ao administrador.</p>
-    </div>
-  );
+  return <AcessoNegado k={k} />;
 }
 
 export const protectedRoutes = (
@@ -66,24 +63,24 @@ export const protectedRoutes = (
     <Route path="/scan" element={<Parte k="lerCodigo"><ScanPage /></Parte>} />
     <Route path="/service-orders/:id" element={<ServiceOrderDetailPage />} />
     <Route path="/material-lacagem" element={<Parte k="materialLacagem"><MaterialLacagemPage /></Parte>} />
-    <Route path="/planeamento" element={<PlaneamentoPage />} />
-    <Route path="/objetivos" element={<ObjetivosPage />} />
+    <Route path="/planeamento" element={<Parte k="planeamento"><PlaneamentoPage /></Parte>} />
+    <Route path="/objetivos" element={<Parte k="objetivos"><ObjetivosPage /></Parte>} />
     <Route path="/material-a-pedir" element={<Parte k="materialPedir"><MaterialRequestsPage /></Parte>} />
-    <Route path="/po-em-stock" element={<PowderStockPage />} />
-    <Route path="/pedidos-vidros" element={<GlassOrdersPage />} />
-    <Route path="/otimizacao-corte" element={<CutPlansPage />} />
-    <Route path="/otimizacao-corte/novo" element={<CutPlanNewPage />} />
-    <Route path="/otimizacao-corte/:id" element={<CutPlanPage />} />
-    <Route path="/orcamentos" element={<OrcamentosPage />} />
+    <Route path="/po-em-stock" element={<Parte k="powderStock"><PowderStockPage /></Parte>} />
+    <Route path="/pedidos-vidros" element={<Parte k="glassOrders"><GlassOrdersPage /></Parte>} />
+    <Route path="/otimizacao-corte" element={<Parte k="cutPlans"><CutPlansPage /></Parte>} />
+    <Route path="/otimizacao-corte/novo" element={<Parte k="cutPlans"><CutPlanNewPage /></Parte>} />
+    <Route path="/otimizacao-corte/:id" element={<Parte k="cutPlans"><CutPlanPage /></Parte>} />
+    <Route path="/orcamentos" element={<Parte k="orcamentos"><OrcamentosPage /></Parte>} />
     <Route path="/clientes" element={<ClientesPage />} />
-    <Route path="/prospecao" element={<ProspecaoPage />} />
-    <Route path="/compras" element={<ComprasPage />} />
-    <Route path="/controlo-horas" element={<HorasPage />} />
-    <Route path="/km-carrinhas" element={<KmPage />} />
-    <Route path="/chat" element={<ChatPage />} />
-    <Route path="/financeiro" element={<FinanceiroPage />} />
-    <Route path="/relatorios" element={<RelatoriosPage />} />
-    <Route path="/documentos" element={<DocumentosPage />} />
+    <Route path="/prospecao" element={<Parte k="prospecao"><ProspecaoPage /></Parte>} />
+    <Route path="/compras" element={<Parte k="compras"><ComprasPage /></Parte>} />
+    <Route path="/controlo-horas" element={<Parte k="horas"><HorasPage /></Parte>} />
+    <Route path="/km-carrinhas" element={<Parte k="kmViaturas"><KmPage /></Parte>} />
+    <Route path="/chat" element={<Parte k="chat"><ChatPage /></Parte>} />
+    <Route path="/financeiro" element={<Parte k="financeiro"><FinanceiroPage /></Parte>} />
+    <Route path="/relatorios" element={<Parte k="relatorios"><RelatoriosPage /></Parte>} />
+    <Route path="/documentos" element={<Parte k="documentos"><DocumentosPage /></Parte>} />
     <Route path="/reports" element={<Parte k="listagens"><PrintableListPage /></Parte>} />
     <Route path="/products" element={<ProductsPage />} />
     <Route path="/stages" element={<StagesPage />} />

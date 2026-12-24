@@ -53,8 +53,28 @@ model User {
   powderMovements   PowderMovement[]
   glassOrders       GlassOrder[]
   cutPlans          CutPlan[]
+  accessRequests    AccessRequest[]
 
   @@map("users")
+}
+
+// Pedidos de acesso a partes da Central (2026-12-24) e acessos temporários.
+// Um acesso para sempre fica em feature_releases; um temporário é uma linha
+// ACEITE com expiresAt no futuro e acaba sozinho nessa data.
+model AccessRequest {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  featureKey  String
+  status      String    @default("PENDENTE") // PENDENTE | ACEITE | RECUSADO
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+
+  @@index([userId, status])
+  @@index([status])
+  @@map("access_requests")
 }
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ import { reportsRouter } from "./routes/reports";
 import { materialRequestsRouter } from "./routes/materialRequests";
 import { powdersRouter } from "./routes/powders";
 import { featuresRouter } from "./routes/features";
+import { accessRequestsRouter } from "./routes/accessRequests";
 import { glassOrdersRouter } from "./routes/glassOrders";
 import { cutPlansRouter } from "./routes/cutPlans";
 import { telegramRouter } from "./routes/telegram";
@@ -83,6 +84,7 @@ export function createApp() {
   app.use("/api/material-requests", materialRequestsRouter);
   app.use("/api/powders", powdersRouter);
   app.use("/api/features", featuresRouter);
+  app.use("/api/access-requests", accessRequestsRouter);
   app.use("/api/glass-orders", glassOrdersRouter);
   app.use("/api/cut-plans", cutPlansRouter);
   app.use("/api/telegram", telegramRouter);

@@ -295,6 +295,10 @@ export interface FeatureState {
   testerUserIds?: string[];
   // Área feita de separadores: o acesso dá-se em cada um deles.
   parts?: string[];
+  // Parte da Central: aparece no menu mesmo sem acesso, para se poder pedir.
+  part?: boolean;
+  accessUntil?: string | null;
+  request?: "PENDENTE" | "ACEITE" | "RECUSADO" | null;
 }
 
 // ---------------------------------------------------------------------------

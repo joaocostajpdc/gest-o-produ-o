@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
+import { AcessoNegado, IconCadeado } from "../components/AccessRequests";
 import { useFeature } from "../contexts/FeaturesContext";
 import { Kpi, formatDay, todayIso } from "../components/EquipaFrota";
 import { FeatureTestBanner } from "../components/FeatureTestBanner";
@@ -312,7 +313,7 @@ export function FinanceiroPage() {
         {(
           [
             ["cheques", "Cheques"],
-            ...(agenda.available
+            ...(agenda.visible
               ? ([
                   ["calendario", "Calendário"],
                   ["pagamentos", "Transferências e pagamentos"],
@@ -324,9 +325,12 @@ export function FinanceiroPage() {
         ).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
             {l}
+            {agenda.locked && (k === "calendario" || k === "pagamentos") && <IconCadeado />}
           </button>
         ))}
       </div>
+
+      {agenda.locked && (tab === "calendario" || tab === "pagamentos") && <AcessoNegado k="financeiroAgenda" />}
 
       {tab === "cheques" && (
         <div className="ef-two">

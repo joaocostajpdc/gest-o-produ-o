@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTabs } from "../contexts/TabsContext";
 import { canManageConfig, canManageUsers, useAuth } from "../contexts/AuthContext";
+import { IconCadeado } from "../components/AccessRequests";
 import { useFeature } from "../contexts/FeaturesContext";
 import { FeatureTestBanner } from "../components/FeatureTestBanner";
 import logoMark from "../assets/logo-mark.png";
@@ -55,6 +56,8 @@ interface Tile {
   sub: string;
   icon: ReactNode;
   badge?: ReactNode;
+  // Sem acesso: aparece com cadeado e abre em "Acesso negado".
+  locked?: boolean;
 }
 
 interface Area {
@@ -153,12 +156,12 @@ export function HomePage() {
       color: "#1d4ed8",
       soft: "#e8eeff",
       tiles: [
-        ...(ordensServico.available ? [{ to: "/ordens-servico", title: "Ordens de Serviço", sub: "Lançar OS, prioridades e prazos", icon: icons.os }] : []),
-        ...(planeamento.available ? [{ to: "/planeamento", title: "Planeamento Semanal", sub: "OS, equipas, entregas e lacagens por dia", icon: icons.planeamento }] : []),
-        ...(lerCodigo.available ? [{ to: "/scan", title: "Ler Código", sub: "Entradas e saídas por código", icon: icons.scan }] : []),
-        ...(cutPlans.available ? [{ to: "/otimizacao-corte", title: "Otimização de Corte", sub: "Mosquiteiras, chapas e perfis", icon: icons.cut }] : []),
-        ...(materialLacagem.available ? [{ to: "/material-lacagem", title: "Material em Lacagem", sub: "O que está fora a lacar", icon: icons.lacagem }] : []),
-        ...(listagens.available ? [{ to: "/reports", title: "Listagens Imprimíveis", sub: "Listas para imprimir", icon: icons.listagens }] : []),
+        ...(ordensServico.visible ? [{ to: "/ordens-servico", title: "Ordens de Serviço", sub: "Lançar OS, prioridades e prazos", icon: icons.os, locked: ordensServico.locked }] : []),
+        ...(planeamento.visible ? [{ to: "/planeamento", title: "Planeamento Semanal", sub: "OS, equipas, entregas e lacagens por dia", icon: icons.planeamento, locked: planeamento.locked }] : []),
+        ...(lerCodigo.visible ? [{ to: "/scan", title: "Ler Código", sub: "Entradas e saídas por código", icon: icons.scan, locked: lerCodigo.locked }] : []),
+        ...(cutPlans.visible ? [{ to: "/otimizacao-corte", title: "Otimização de Corte", sub: "Mosquiteiras, chapas e perfis", icon: icons.cut, locked: cutPlans.locked }] : []),
+        ...(materialLacagem.visible ? [{ to: "/material-lacagem", title: "Material em Lacagem", sub: "O que está fora a lacar", icon: icons.lacagem, locked: materialLacagem.locked }] : []),
+        ...(listagens.visible ? [{ to: "/reports", title: "Listagens Imprimíveis", sub: "Listas para imprimir", icon: icons.listagens, locked: listagens.locked }] : []),
       ],
     },
     {
@@ -169,14 +172,14 @@ export function HomePage() {
       color: "#c2410c",
       soft: "#fdeee5",
       tiles: [
-        ...(compras.available ? [{ to: "/compras", title: "Resumo de Compras", sub: "Tudo o que está por pedir", icon: icons.compras }] : []),
-        ...(materialPedir.available ? [{ to: "/material-a-pedir", title: "Material a Pedir", sub: "Pedidos a fornecedores", icon: icons.pedir }] : []),
-        ...(glassOrders.available ? [{ to: "/pedidos-vidros", title: "Pedidos de Vidros", sub: "Encomendados e a receber", icon: icons.vidros }] : []),
-        ...(powderStock.available ? [{ to: "/po-em-stock", title: "Pó em Stock", sub: "Tintas em pó por RAL e local", icon: icons.po }] : []),
+        ...(compras.visible ? [{ to: "/compras", title: "Resumo de Compras", sub: "Tudo o que está por pedir", icon: icons.compras, locked: compras.locked }] : []),
+        ...(materialPedir.visible ? [{ to: "/material-a-pedir", title: "Material a Pedir", sub: "Pedidos a fornecedores", icon: icons.pedir, locked: materialPedir.locked }] : []),
+        ...(glassOrders.visible ? [{ to: "/pedidos-vidros", title: "Pedidos de Vidros", sub: "Encomendados e a receber", icon: icons.vidros, locked: glassOrders.locked }] : []),
+        ...(powderStock.visible ? [{ to: "/po-em-stock", title: "Pó em Stock", sub: "Tintas em pó por RAL e local", icon: icons.po, locked: powderStock.locked }] : []),
       ],
     },
   ].filter((a) => a.tiles.length > 0);
-  if (horas.available || kmViaturas.available) {
+  if (horas.visible || kmViaturas.visible) {
     areas.push({
       key: "equipa",
       title: "Equipa e Frota",
@@ -185,14 +188,14 @@ export function HomePage() {
       color: "#6d28d9",
       soft: "#f1ebff",
       tiles: [
-        ...(horas.available ? [{ to: "/controlo-horas", title: "Controlo de Horas", sub: "Entradas, saídas, extras e ausências", icon: icons.horas }] : []),
-        ...(kmViaturas.available ? [{ to: "/km-carrinhas", title: "Km das Carrinhas", sub: "Resumos por carrinha e por condutor", icon: icons.carrinha }] : []),
+        ...(horas.visible ? [{ to: "/controlo-horas", title: "Controlo de Horas", sub: "Entradas, saídas, extras e ausências", icon: icons.horas, locked: horas.locked }] : []),
+        ...(kmViaturas.visible ? [{ to: "/km-carrinhas", title: "Km das Carrinhas", sub: "Resumos por carrinha e por condutor", icon: icons.carrinha, locked: kmViaturas.locked }] : []),
       ],
     });
   }
   // Comercial (reorganização 2026-12-11): Clientes e Orçamentos juntos,
   // com o mesmo nome que no menu lateral.
-  if (orcamentos.available || clientesFt.available || prospecao.available) {
+  if (orcamentos.visible || clientesFt.visible || prospecao.visible) {
     areas.push({
       key: "comercial",
       title: "Comercial",
@@ -201,9 +204,9 @@ export function HomePage() {
       color: "#047857",
       soft: "#e3f5ee",
       tiles: [
-        ...(clientesFt.available ? [{ to: "/clientes", title: "Clientes", sub: "Ficha, notas e oportunidades", icon: areaIcons.equipa }] : []),
-        ...(prospecao.available ? [{ to: "/prospecao", title: "Prospeção", sub: "Potenciais clientes, orçamentos e notas", icon: areaIcons.equipa }] : []),
-        ...(orcamentos.available ? [{ to: "/orcamentos", title: "Orçamentos", sub: "Painéis e chapas quinadas", icon: icons.orcamentos }] : []),
+        ...(clientesFt.visible ? [{ to: "/clientes", title: "Clientes", sub: "Ficha, notas e oportunidades", icon: areaIcons.equipa, locked: clientesFt.locked }] : []),
+        ...(prospecao.visible ? [{ to: "/prospecao", title: "Prospeção", sub: "Potenciais clientes, orçamentos e notas", icon: areaIcons.equipa, locked: prospecao.locked }] : []),
+        ...(orcamentos.visible ? [{ to: "/orcamentos", title: "Orçamentos", sub: "Painéis e chapas quinadas", icon: icons.orcamentos, locked: orcamentos.locked }] : []),
       ],
     });
   }
@@ -218,11 +221,11 @@ export function HomePage() {
   );
   const target = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></svg>;
   const gestaoTiles: Tile[] = [
-    ...(objetivos.available ? [{ to: "/objetivos", title: "Objetivos", sub: "Os nossos números do mês, trimestre e ano", icon: target }] : []),
-    ...(relatorios.available ? [{ to: "/relatorios", title: "Relatório de Produção", sub: "Números, etapas, paragens, pessoas e atividade", icon: areaIcons.gestao, badge: restrito }] : []),
+    ...(objetivos.visible ? [{ to: "/objetivos", title: "Objetivos", sub: "Os nossos números do mês, trimestre e ano", icon: target, locked: objetivos.locked }] : []),
+    ...(relatorios.visible ? [{ to: "/relatorios", title: "Relatório de Produção", sub: "Números, etapas, paragens, pessoas e atividade", icon: areaIcons.gestao, badge: restrito, locked: relatorios.locked }] : []),
     ...(canManageUsers(user?.role) ? [{ to: "/admin", title: "Dashboard de Gestão", sub: "Indicadores da empresa", icon: areaIcons.gestao, badge: restrito }] : []),
-    ...(financeiro.available ? [{ to: "/financeiro", title: "Cheques passados", sub: "O que vai sair do banco e quando", icon: areaIcons.financeiro, badge: restrito }] : []),
-    ...(documentos.available ? [{ to: "/documentos", title: "Catálogos e Tabelas", sub: "Comercial, Produção, Compras e Administrativo", icon: folder }] : []),
+    ...(financeiro.visible ? [{ to: "/financeiro", title: "Cheques passados", sub: "O que vai sair do banco e quando", icon: areaIcons.financeiro, badge: restrito, locked: financeiro.locked }] : []),
+    ...(documentos.visible ? [{ to: "/documentos", title: "Catálogos e Tabelas", sub: "Comercial, Produção, Compras e Administrativo", icon: folder, locked: documentos.locked }] : []),
   ];
   if (gestaoTiles.length) {
     areas.push({
@@ -271,7 +274,7 @@ export function HomePage() {
   if (abas.available) {
     const allAreas: Area[] = [...areas];
     // Chat no Início (pedido de 2026-10-26: "falta o chat").
-    if (chat.available) {
+    if (chat.visible) {
       allAreas.push({
         key: "chat",
         title: "Chat",
@@ -281,7 +284,7 @@ export function HomePage() {
         soft: "#e0f2fe",
         tiles: [],
         link: "/chat",
-        badge: chatUnread > 0 ? <span className="badge" style={{ background: "#dc2626", color: "#fff", fontSize: 11, padding: "1px 7px", marginLeft: 8 }}>{chatUnread}</span> : undefined,
+        badge: chat.locked ? <IconCadeado /> : chatUnread > 0 ? <span className="badge" style={{ background: "#dc2626", color: "#fff", fontSize: 11, padding: "1px 7px", marginLeft: 8 }}>{chatUnread}</span> : undefined,
       });
     }
     if (config.length > 0) {
@@ -374,7 +377,7 @@ export function HomePage() {
                     <span className="home-icon-big">{t.icon}</span>
                     <span className="home-icon-title">
                       {t.title}
-                      {t.badge}
+                      {t.locked ? <IconCadeado /> : t.badge}
                     </span>
                     {t.sub && <span className="home-icon-sub">{t.sub}</span>}
                   </Link>
@@ -469,7 +472,7 @@ export function HomePage() {
                     <span className="home-link-text">
                       <span className="home-link-title">
                         {t.title}
-                        {t.badge}
+                        {t.locked ? <IconCadeado /> : t.badge}
                       </span>
                       <span className="home-link-sub">{t.sub}</span>
                     </span>

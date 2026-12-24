@@ -152,10 +152,14 @@ clientsRouter.put(
 clientsRouter.get(
   "/comercial",
   asyncHandler(async (req, res) => {
-    const { zona, comercial, status, q } = req.query as Record<string, string>;
+    const { zona, comercial, status, q, retirados } = req.query as Record<string, string>;
+    // Retirados da lista: só o administrador os vê, com ?retirados=1 (para repor).
+    const showArchived = retirados === "1" && req.user?.role === "ADMINISTRADOR";
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const where: Record<string, any> = { AND: [await clientScope(req.user)] };
+    const where: Record<string, any> = {
+      AND: [await clientScope(req.user), { archivedAt: showArchived ? { not: null } : null }],
+    };
 
     if (zona) where.zone = zona;
     if (comercial) where.comercial = comercial;
@@ -187,6 +191,7 @@ clientsRouter.get(
         creditlimit: true,
         whatsappactive: true,
         paymentTerms: true,
+        archivedAt: true,
         syncedAt: true,
         _count: { select: { serviceOrders: true } },
       },
@@ -371,7 +376,7 @@ clientsRouter.get(
   "/comercial/oportunidades",
   asyncHandler(async (req, res) => {
     const scope = await clientScope(req.user);
-    const clients = await prisma.client.findMany({ where: scope, select: { id: true, externalId: true } });
+    const clients = await prisma.client.findMany({ where: { AND: [scope, { archivedAt: null }] }, select: { id: true, externalId: true } });
     let withData = 0;
     for (const c of clients) {
       const src = await loadClientPurchaseLines(c);
@@ -482,6 +487,54 @@ clientsRouter.patch(
     if (raw !== null && typeof raw !== "string") return res.status(400).json({ error: "Valor inválido." });
     const paymentTerms = typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 500) : null;
     const updated = await prisma.client.update({ where: { id: client.id }, data: { paymentTerms }, select: { id: true, paymentTerms: true } });
+    res.json(updated);
+  })
+);
+
+// PATCH /clients/comercial/:id/dados — dados do cliente (só administrador).
+// Só altera os campos enviados; "" apaga o valor.
+const TEXT_FIELDS = ["taxNumber", "email", "phone", "mobile", "zone", "comercial", "status", "newsletter", "paymentTerms"] as const;
+clientsRouter.patch(
+  "/comercial/:id/dados",
+  asyncHandler(async (req, res) => {
+    if (req.user?.role !== "ADMINISTRADOR") return res.status(403).json({ error: "Apenas administradores." });
+    const client = await scopedClient(req.user, req.params.id);
+    if (!client) return res.status(404).json(NOT_FOUND);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const data: Prisma.ClientUpdateInput = {};
+    for (const f of TEXT_FIELDS) {
+      if (!(f in body)) continue;
+      const v = body[f];
+      if (v !== null && typeof v !== "string") return res.status(400).json({ error: `Valor inválido: ${f}.` });
+      data[f] = typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : null;
+    }
+    if (typeof data.email === "string" && !/^[^\s@]+@[^\s@]+$/.test(data.email)) return res.status(400).json({ error: "Email inválido." });
+    if ("creditlimit" in body) {
+      const v = body.creditlimit;
+      if (v === null || v === "") data.creditlimit = null;
+      else {
+        const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/\s/g, "").replace(",", ".")) : NaN;
+        if (!Number.isFinite(n) || n < 0) return res.status(400).json({ error: "Plafond inválido." });
+        data.creditlimit = n.toFixed(2);
+      }
+    }
+    if ("whatsappactive" in body) {
+      const v = body.whatsappactive;
+      if (v !== null && typeof v !== "boolean") return res.status(400).json({ error: "Valor inválido: whatsappactive." });
+      data.whatsappactive = v;
+    }
+    if ("archived" in body) {
+      if (typeof body.archived !== "boolean") return res.status(400).json({ error: "Valor inválido: archived." });
+      data.archivedAt = body.archived ? (client.archivedAt ?? new Date()) : null;
+    }
+    const updated = await prisma.client.update({
+      where: { id: client.id },
+      data,
+      select: {
+        id: true, taxNumber: true, email: true, phone: true, mobile: true, zone: true, comercial: true,
+        status: true, newsletter: true, creditlimit: true, whatsappactive: true, paymentTerms: true, archivedAt: true,
+      },
+    });
     res.json(updated);
   })
 );

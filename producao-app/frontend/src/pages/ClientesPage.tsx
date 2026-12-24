@@ -82,6 +82,7 @@ export function ClientesPage() {
   const [zona, setZona] = useState("");
   const [comercialFiltro, setComercialFiltro] = useState("");
   const [statusFiltro, setStatusFiltro] = useState("");
+  const [retirados, setRetirados] = useState(false);
 
   // Detalhe
   const [selected, setSelected] = useState<Client | null>(null);
@@ -104,6 +105,7 @@ export function ClientesPage() {
       if (zona) params.set("zona", zona);
       if (comercialFiltro) params.set("comercial", comercialFiltro);
       if (statusFiltro) params.set("status", statusFiltro);
+      if (retirados) params.set("retirados", "1");
       const data = await api.get<Client[]>(`/clients/comercial?${params}`);
       setClients(data);
     } catch (e) {
@@ -143,7 +145,7 @@ export function ClientesPage() {
     const t = setTimeout(() => loadClients(), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, zona, comercialFiltro, statusFiltro]);
+  }, [q, zona, comercialFiltro, statusFiltro, retirados]);
 
   useEffect(() => {
     if (view === "analytics" && analyticsFt && !analytics) loadAnalytics();
@@ -244,6 +246,15 @@ export function ClientesPage() {
                   ))}
                 </select>
               </div>
+              {user?.role === "ADMINISTRADOR" && (
+                <div className="form-group">
+                  <label>&nbsp;</label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 400 }}>
+                    <input type="checkbox" checked={retirados} onChange={(e) => { setRetirados(e.target.checked); setSelected(null); }} />
+                    Mostrar retirados
+                  </label>
+                </div>
+              )}
               <div className="form-group filters-clear">
                 <button
                   type="button"
@@ -342,6 +353,12 @@ export function ClientesPage() {
                 onNext={idx >= 0 && idx < filtered.length - 1 ? () => setSelected(filtered[idx + 1]) : undefined}
                 position={idx >= 0 ? `${idx + 1} / ${filtered.length}` : undefined}
                 onUpdated={(u) => {
+                  // Retirado/reposto: sai da lista que está a ser vista e fecha a ficha.
+                  if ("archivedAt" in u && !!u.archivedAt !== retirados) {
+                    setClients((cs) => cs.filter((x) => x.id !== u.id));
+                    setSelected(null);
+                    return;
+                  }
                   setClients((cs) => cs.map((x) => (x.id === u.id ? { ...x, ...u } : x)));
                   setSelected((cur) => (cur && cur.id === u.id ? { ...cur, ...u } : cur));
                 }}
@@ -1144,42 +1161,113 @@ function PurchaseAlerts({ mat }: { mat: ReturnType<typeof useMaterial> }) {
   );
 }
 
-function PaymentTerms({ client, onUpdated }: { client: Client; onUpdated?: (c: Partial<Client> & { id: string }) => void }) {
+const fmtEuro = (v: number | string | null | undefined) =>
+  v != null && v !== "" ? `${Number(v).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : null;
+
+type ClientForm = Record<"taxNumber" | "email" | "phone" | "mobile" | "zone" | "comercial" | "status" | "newsletter" | "creditlimit" | "paymentTerms", string> & { whatsappactive: boolean };
+const FORM_FIELDS: { key: Exclude<keyof ClientForm, "whatsappactive">; label: string }[] = [
+  { key: "taxNumber", label: "NIF" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Telefone" },
+  { key: "mobile", label: "Telemóvel" },
+  { key: "zone", label: "Zona" },
+  { key: "comercial", label: "Comercial" },
+  { key: "status", label: "Estado" },
+  { key: "newsletter", label: "Newsletter" },
+  { key: "creditlimit", label: "Plafond (€)" },
+  { key: "paymentTerms", label: "Condições de pagamento" },
+];
+const toForm = (c: Client): ClientForm => ({
+  taxNumber: c.taxNumber ?? "", email: c.email ?? "", phone: c.phone ?? "", mobile: c.mobile ?? "",
+  zone: c.zone ?? "", comercial: c.comercial ?? "", status: c.status ?? "", newsletter: c.newsletter ?? "",
+  creditlimit: c.creditlimit != null ? String(c.creditlimit) : "", paymentTerms: c.paymentTerms ?? "",
+  whatsappactive: !!c.whatsappactive,
+});
+
+/** Dados do cliente: o administrador edita os campos e pode retirar/repor o cliente na lista. */
+function ClientData({ client, onUpdated }: { client: Client; onUpdated?: (c: Partial<Client> & { id: string }) => void }) {
   const { user } = useAuth();
+  const isAdmin = user?.role === "ADMINISTRADOR";
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(client.paymentTerms ?? "");
+  const [form, setForm] = useState<ClientForm>(() => toForm(client));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { setEditing(false); setValue(client.paymentTerms ?? ""); setErr(null); }, [client.id, client.paymentTerms]);
-  const isAdmin = user?.role === "ADMINISTRADOR";
-  async function save() {
+  useEffect(() => { setEditing(false); setErr(null); }, [client.id]);
+
+  async function send(body: Record<string, unknown>) {
     setBusy(true); setErr(null);
     try {
-      const r = await api.patch<{ id: string; paymentTerms: string | null }>(`/clients/comercial/${client.id}/condicoes`, { paymentTerms: value });
+      const r = await api.patch<Partial<Client> & { id: string }>(`/clients/comercial/${client.id}/dados`, body);
       onUpdated?.(r);
-      setEditing(false);
-    } catch (e) { setErr(e instanceof Error ? e.message : "Erro ao guardar."); } finally { setBusy(false); }
+      return true;
+    } catch (e) { setErr(e instanceof Error ? e.message : "Erro ao guardar."); return false; } finally { setBusy(false); }
   }
+  async function save() {
+    if (await send({ ...form })) setEditing(false);
+  }
+  async function toggleArchived() {
+    const archive = !client.archivedAt;
+    if (archive && !window.confirm(`Retirar "${client.name}" da lista de clientes?\n\nO histórico (OS, documentos, notas e anexos) mantém-se e pode repor o cliente mais tarde em "Mostrar retirados".`)) return;
+    await send({ archived: archive });
+  }
+
+  const labelStyle = { fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--color-muted)", letterSpacing: "0.05em" } as const;
   return (
-    <div>
-      <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", color: "var(--color-muted)", letterSpacing: "0.05em" }}>
-        Condições de pagamento
-        {isAdmin && !editing && (
-          <button className="btn" style={{ fontSize: 10, padding: "0 5px", marginLeft: 6 }} onClick={() => setEditing(true)}>Editar</button>
-        )}
-      </div>
+    <div className="card">
+      {client.archivedAt && (
+        <div style={{ fontSize: 13, color: "#92400e", background: "#fef3c7", padding: "4px 8px", borderRadius: 4, marginBottom: 8 }}>
+          Retirado da lista de clientes em {new Date(client.archivedAt).toLocaleDateString("pt-PT")}.
+        </div>
+      )}
       {editing ? (
-        <div style={{ display: "flex", gap: 4, marginTop: 2 }}>
-          <input autoFocus value={value} placeholder="Ex.: 30 dias, pronto pagamento…" style={{ fontSize: 13, flex: 1, minWidth: 0 }}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }} />
-          <button className="btn btn-primary" style={{ fontSize: 12 }} disabled={busy} onClick={save}>OK</button>
-          <button className="btn" style={{ fontSize: 12 }} onClick={() => setEditing(false)}>×</button>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px 24px" }}>
+          {FORM_FIELDS.map(({ key, label }) => (
+            <label key={key} style={{ display: "block" }}>
+              <div style={labelStyle}>{label}</div>
+              <input value={form[key]} inputMode={key === "creditlimit" ? "decimal" : undefined} style={{ fontSize: 13, width: "100%" }}
+                onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { e.stopPropagation(); setEditing(false); } }} />
+            </label>
+          ))}
+          <label style={{ display: "block" }}>
+            <div style={labelStyle}>WhatsApp</div>
+            <input type="checkbox" checked={form.whatsappactive} onChange={(e) => setForm((f) => ({ ...f, whatsappactive: e.target.checked }))} /> Sim
+          </label>
         </div>
       ) : (
-        <div style={{ fontSize: 14 }}>{client.paymentTerms || "—"}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px 24px" }}>
+          <Detail label="NIF" value={client.taxNumber} />
+          <Detail label="Email" value={client.email} />
+          <Detail label="Telefone" value={client.phone} />
+          <Detail label="Telemóvel" value={client.mobile} />
+          <Detail label="Zona" value={client.zone} />
+          <Detail label="Comercial" value={client.comercial} />
+          <Detail label="Estado" value={client.status} />
+          <Detail label="Newsletter" value={client.newsletter} />
+          <Detail label="Plafond" value={fmtEuro(client.creditlimit)} />
+          <Detail label="Condições de pagamento" value={client.paymentTerms} />
+          <Detail label="WhatsApp" value={client.whatsappactive ? "Sim" : "Não"} />
+          <Detail label="OS totais" value={client._count?.serviceOrders?.toString()} />
+        </div>
       )}
-      {err && <div style={{ fontSize: 11, color: "#b91c1c" }}>{err}</div>}
+      {isAdmin && (
+        <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+          {editing ? (
+            <>
+              <button className="btn btn-primary" disabled={busy} onClick={save}>Guardar</button>
+              <button className="btn" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>
+            </>
+          ) : (
+            <>
+              <button className="btn" disabled={busy} onClick={() => { setForm(toForm(client)); setEditing(true); }}>Editar dados</button>
+              <button className="btn" disabled={busy} onClick={toggleArchived}>
+                {client.archivedAt ? "Repor na lista de clientes" : "Retirar da lista de clientes"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {err && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 4 }}>{err}</div>}
     </div>
   );
 }
@@ -1210,22 +1298,7 @@ function ClientFicha({ client, onClose, onPrev, onNext, position, onUpdated }: {
         <button className="btn" disabled={!onNext} onClick={onNext} title="Cliente seguinte (↓)">›</button>
         <button className="btn" onClick={onClose} title="Fechar (Esc)">Fechar</button>
       </div>
-      <div className="card">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "8px 24px" }}>
-          <Detail label="NIF" value={client.taxNumber} />
-          <Detail label="Email" value={client.email} />
-          <Detail label="Telefone" value={client.phone} />
-          <Detail label="Telemóvel" value={client.mobile} />
-          <Detail label="Zona" value={client.zone} />
-          <Detail label="Comercial" value={client.comercial} />
-          <Detail label="Estado" value={client.status} />
-          <Detail label="Newsletter" value={client.newsletter} />
-          <Detail label="Plafond" value={client.creditlimit != null ? `${Number(client.creditlimit).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : null} />
-          <PaymentTerms client={client} onUpdated={onUpdated} />
-          <Detail label="WhatsApp" value={client.whatsappactive ? "Sim" : "Não"} />
-          <Detail label="OS totais" value={client._count?.serviceOrders?.toString()} />
-        </div>
-      </div>
+      <ClientData client={client} onUpdated={onUpdated} />
       <div style={{ marginTop: 12 }}>
         <ClientFiles key={client.id} client={client} />
       </div>

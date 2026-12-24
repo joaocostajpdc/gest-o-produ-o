@@ -362,6 +362,33 @@ async function apiTests() {
       assert.equal((await call(tadm, `/comercial/${ca.id}/condicoes`, body(""))).body.paymentTerms, null);
       assert.equal((await call(tadm, `/comercial/${ca.id}/condicoes`, body(5))).status, 400);
     });
+    await t("dados do cliente: só o administrador edita, retirar/repor da lista", async () => {
+      const patch = (tok: string, b: unknown) => call(tok, `/comercial/${ca.id}/dados`, { method: "PATCH", body: JSON.stringify(b) });
+      assert.equal((await patch(ta, { email: "x@y.pt" })).status, 403);
+      const ok = await patch(tadm, { email: " novo@cliente.pt ", phone: "", zone: "Braga", creditlimit: "1 500,5", whatsappactive: true });
+      assert.equal(ok.status, 200);
+      assert.equal(ok.body.email, "novo@cliente.pt");
+      assert.equal(ok.body.phone, null);
+      assert.equal(ok.body.zone, "Braga");
+      assert.equal(Number(ok.body.creditlimit), 1500.5);
+      assert.equal(ok.body.whatsappactive, true);
+      assert.equal(ok.body.paymentTerms, null); // campo não enviado fica igual
+      assert.equal((await patch(tadm, { email: "invalido" })).status, 400);
+      assert.equal((await patch(tadm, { creditlimit: "-3" })).status, 400);
+      assert.equal((await patch(tadm, { status: 5 })).status, 400);
+      assert.equal((await patch(tadm, { creditlimit: null })).body.creditlimit, null);
+      // retirar: sai da lista (admin e comercial) e das oportunidades; histórico e ficha mantêm-se
+      assert.ok((await patch(tadm, { archived: true })).body.archivedAt);
+      assert.ok(!(await call(tadm, "/comercial")).body.some((c: any) => c.id === ca.id));
+      assert.ok(!(await call(ta, "/comercial")).body.some((c: any) => c.id === ca.id));
+      assert.ok((await call(tadm, "/comercial?retirados=1")).body.some((c: any) => c.id === ca.id));
+      assert.ok(!(await call(ta, "/comercial?retirados=1")).body.some((c: any) => c.id === ca.id));
+      assert.equal((await call(ta, `/comercial/${ca.id}/atividade`)).status, 200);
+      assert.equal((await patch(tadm, { archived: false })).body.archivedAt, null);
+      assert.ok((await call(ta, "/comercial")).body.some((c: any) => c.id === ca.id));
+      // outro cliente fora da carteira continua protegido
+      assert.equal((await call(ta, `/comercial/${cb.id}/dados`, { method: "PATCH", body: "{}" })).status, 403);
+    });
     await t("ecrã de atribuições: estado por utilizador", async () => {
       const r = (await call(tadm, "/comercial/atribuicoes")).body;
       const a = r.users.find((u: any) => u.id === ua.id);

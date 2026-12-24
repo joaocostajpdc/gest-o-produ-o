@@ -98,6 +98,9 @@ model Client {
   // Condições de pagamento (2026-12-22): preenchidas à mão pelo administrador
   // na ficha de cliente; não vêm da sincronização do Goldylocks.
   paymentTerms   String?
+  // Retirado da lista de clientes pelo administrador (2026-12-24). Reversível:
+  // o histórico (OS, documentos, notas, anexos) mantém-se.
+  archivedAt     DateTime?
   syncedAt       DateTime @default(now())
 
   serviceOrders ServiceOrder[]

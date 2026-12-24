@@ -229,6 +229,7 @@ export interface Client {
   creditlimit?: number | null;
   whatsappactive?: boolean | null;
   paymentTerms?: string | null;
+  archivedAt?: string | null;
   syncedAt?: string;
   _count?: { serviceOrders: number };
 }

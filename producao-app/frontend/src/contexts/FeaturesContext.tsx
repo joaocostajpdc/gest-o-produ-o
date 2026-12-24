@@ -18,6 +18,7 @@ import { useAuth } from "./AuthContext";
 interface FeaturesContextValue {
   features: FeatureState[];
   loading: boolean;
+  refresh: () => Promise<void>;
   setReleased: (key: string, released: boolean) => Promise<void>;
   setTesters: (key: string, testerUserIds: string[]) => Promise<void>;
   setAccess: (key: string, access: { released?: boolean; testerUserIds?: string[] }) => Promise<void>;
@@ -44,6 +45,26 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, [user]);
 
+  // Volta a ler os acessos sem recarregar a página: um pedido aprovado ou um
+  // acesso temporário que acabou (2026-12-24) nota-se em até um minuto.
+  const refresh = useCallback(async () => {
+    try {
+      const novo = await api.get<FeatureState[]>("/features");
+      setFeatures((prev) => (JSON.stringify(prev) === JSON.stringify(novo) ? prev : novo));
+    } catch {
+      /* fica com o que já tinha */
+    }
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    const t = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [user, refresh]);
+
   const setAccess = useCallback(async (key: string, access: { released?: boolean; testerUserIds?: string[] }) => {
     const updated = await api.put<FeatureState>(`/features/${key}`, access);
     setFeatures((prev) => prev.map((f) => (f.key === key ? { ...f, ...updated } : f)));
@@ -52,7 +73,7 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
   const setTesters = useCallback((key: string, testerUserIds: string[]) => setAccess(key, { testerUserIds }), [setAccess]);
 
   return (
-    <FeaturesContext.Provider value={{ features, loading, setReleased, setTesters, setAccess }}>
+    <FeaturesContext.Provider value={{ features, loading, refresh, setReleased, setTesters, setAccess }}>
       {children}
     </FeaturesContext.Provider>
   );
@@ -70,6 +91,10 @@ export function useFeature(key: string) {
   return {
     loading,
     available: !!f?.available,
+    // Aparece no menu: tem acesso, ou é uma parte que pode pedir (com cadeado).
+    visible: !!f?.available || !!f?.part,
+    locked: !f?.available && !!f?.part,
+    request: f?.request ?? null,
     released: !!f?.released,
     name: f?.name ?? key,
     testerUserIds: f?.testerUserIds ?? [],

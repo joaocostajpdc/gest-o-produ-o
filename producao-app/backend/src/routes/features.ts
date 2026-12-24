@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../config/prisma";
 import { requireAuth } from "../middleware/auth";
 import { asyncHandler } from "../utils/asyncHandler";
-import { FEATURE_PARTS, FEATURES, FeatureKey, featureAccess, featureAvailable, featureRowKey, isFeatureKey, RESTRICTED_FEATURES } from "../config/featureReleases";
+import { ACCESS_PARTS, activeTempAccess, FEATURE_PARTS, FEATURES, FeatureKey, featureAccess, featureAvailable, isFeatureKey, RESTRICTED_FEATURES, setFeatureAccess } from "../config/featureReleases";
 
 // ============================================================================
 // Estado do lançamento das funcionalidades novas (ver
@@ -17,7 +17,7 @@ featuresRouter.use(requireAuth);
 
 type Row = Awaited<ReturnType<typeof prisma.featureRelease.findMany>>[number];
 
-function present(key: FeatureKey, rows: Row[], user: { id: string; role: string }) {
+function present(key: FeatureKey, rows: Row[], user: { id: string; role: string }, temp: ReadonlyMap<string, Date> = new Map(), pedidos: ReadonlyMap<string, string> = new Map()) {
   const isAdmin = user.role === "ADMINISTRADOR";
   const access = featureAccess(key, rows);
   const parts = FEATURE_PARTS[key];
@@ -26,10 +26,14 @@ function present(key: FeatureKey, rows: Row[], user: { id: string; role: string 
     name: FEATURES[key],
     restricted: RESTRICTED_FEATURES.has(key),
     released: parts ? parts.every((p) => featureAccess(p, rows).released) : access.released,
-    available: featureAvailable(key, rows, user),
+    available: featureAvailable(key, rows, user, temp),
     releasedAt: access.releasedAt,
     // Área feita de separadores: o acesso dá-se em cada um deles.
     ...(parts ? { parts } : {}),
+    // Partes que aparecem no menu mesmo sem acesso, com o último pedido feito.
+    part: ACCESS_PARTS.has(key) || !!parts,
+    accessUntil: !isAdmin && !access.released && !access.testerUserIds.includes(user.id) ? temp.get(key) ?? null : null,
+    request: pedidos.get(key) ?? null,
     // A lista de quem testa só é mostrada ao administrador.
     ...(isAdmin ? { testerUserIds: parts ? [...new Set(parts.flatMap((p) => featureAccess(p, rows).testerUserIds))] : access.testerUserIds } : {}),
   };
@@ -38,8 +42,14 @@ function present(key: FeatureKey, rows: Row[], user: { id: string; role: string 
 featuresRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    const rows = await prisma.featureRelease.findMany();
-    res.json((Object.keys(FEATURES) as FeatureKey[]).map((key) => present(key, rows, req.user!)));
+    const user = req.user!;
+    const [rows, temp, pedidos] = await Promise.all([
+      prisma.featureRelease.findMany(),
+      activeTempAccess(user.id),
+      prisma.accessRequest.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
+    ]);
+    const ultimo = new Map(pedidos.map((r) => [r.featureKey, r.status]));
+    res.json((Object.keys(FEATURES) as FeatureKey[]).map((key) => present(key, rows, user, temp, ultimo)));
   })
 );
 
@@ -67,21 +77,7 @@ featuresRouter.put(
     if (released && RESTRICTED_FEATURES.has(key)) {
       return res.status(400).json({ error: "Esta funcionalidade é de acesso restrito e não pode ser lançada para todos." });
     }
-    const data = {
-      ...(released !== undefined
-        ? { released, releasedAt: released ? new Date() : null, releasedById: released ? req.user.id : null }
-        : {}),
-      ...(testerUserIds !== undefined ? { testerUserIds: [...new Set(testerUserIds)] } : {}),
-    };
-    // Primeira alteração: parte do acesso em vigor (herdado ou por omissão),
-    // para só mudar o que o administrador pediu.
-    const atual = featureAccess(key, await prisma.featureRelease.findMany());
-    const rowKey = featureRowKey(key);
-    await prisma.featureRelease.upsert({
-      where: { key: rowKey },
-      create: { key: rowKey, released: atual.released, releasedAt: atual.releasedAt, testerUserIds: atual.testerUserIds, ...data },
-      update: data,
-    });
+    await setFeatureAccess(key, { released, testerUserIds }, req.user.id);
     res.json(present(key, await prisma.featureRelease.findMany(), req.user));
   })
 );

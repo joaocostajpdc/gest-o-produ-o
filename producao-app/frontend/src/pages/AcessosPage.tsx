@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 import { useFeatures } from "../contexts/FeaturesContext";
 import { AuthUser, FeatureState, UserRole } from "../types";
+import { Grupo, PARTES } from "../accessParts";
+import { ate, DuracaoAcesso, PedidosLista, useAccessRequests } from "../components/AccessRequests";
 
 // ============================================================================
 // Acessos (pedido do utilizador de 2026-10-27: "uma atualização onde eu
@@ -13,56 +15,10 @@ import { AuthUser, FeatureState, UserRole } from "../types";
 // perfil. Só o administrador.
 // 2026-12-23: o acesso dá-se por partes (páginas e separadores, com os nomes
 // e a ordem do menu); as funcionalidades de detalhe ficam à parte, fechadas.
+// 2026-12-24: ao dar acesso escolhe-se até quando, e os pedidos aparecem em cima.
 // ============================================================================
 
 type U = AuthUser & { active?: boolean };
-type Grupo = { title: string; rows: [key: string, label: string][] };
-
-const PARTES: Grupo[] = [
-  {
-    title: "Produção",
-    rows: [
-      ["ordensServico", "Ordens de Serviço"],
-      ["lerCodigo", "Ler Código"],
-      ["planeamento", "Planeamento Semanal"],
-      ["materialLacagem", "Material em Lacagem"],
-      ["cutPlans", "Otimização de Corte"],
-      ["listagens", "Listagens Imprimíveis"],
-    ],
-  },
-  {
-    title: "Compras",
-    rows: [
-      ["compras", "Resumo de Compras"],
-      ["materialPedir", "Material a Pedir"],
-      ["glassOrders", "Pedidos de Vidros"],
-      ["powderStock", "Pó em Stock"],
-    ],
-  },
-  {
-    title: "Comercial",
-    rows: [
-      ["clientesListagem", "Clientes: Listagem e ficha"],
-      ["clientesAnalytics", "Clientes: Analytics"],
-      ["clientesOportunidades", "Clientes: Oportunidades"],
-      ["prospecao", "Prospeção"],
-      ["orcamentos", "Orçamentos"],
-    ],
-  },
-  { title: "Equipa e Frota", rows: [["horas", "Controlo de Horas"], ["kmViaturas", "Km das Carrinhas"]] },
-  {
-    title: "Gestão",
-    rows: [
-      ["objetivos", "Objetivos"],
-      ["relatorios", "Relatório de Produção"],
-      ["financeiro", "Cheques passados"],
-      ["financeiroAgenda", "Cheques: Calendário e pagamentos"],
-      ["documentos", "Catálogos e Tabelas"],
-    ],
-  },
-  { title: "Comunicação", rows: [["chat", "Chat"]] },
-];
-
 const ROLE_LABEL: Record<UserRole, string> = {
   ADMINISTRADOR: "Administrador",
   SUPERVISOR: "Supervisor",
@@ -82,10 +38,12 @@ function estado(f: FeatureState) {
 
 export function AcessosPage() {
   const { user } = useAuth();
-  const { features, setAccess } = useFeatures();
+  const { features, setAccess, refresh } = useFeatures();
   const [users, setUsers] = useState<U[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pedidos = useAccessRequests();
+  const [dar, setDar] = useState<{ f: FeatureState; u: U } | null>(null);
   const [pessoa, setPessoa] = useState<string>("todas");
 
   const loadUsers = () => api.get<U[]>("/users").then(setUsers).catch(() => undefined);
@@ -123,6 +81,12 @@ export function AcessosPage() {
     }
   }
 
+  // Acesso temporário em vigor (data em que acaba).
+  function temporario(f: FeatureState, u: U) {
+    if (u.role === "ADMINISTRADOR" || (f.released && !f.restricted) || f.testerUserIds?.includes(u.id)) return undefined;
+    return pedidos.temporary.find((t) => t.userId === u.id && t.featureKey === f.key)?.expiresAt;
+  }
+
   function toggle(f: FeatureState, u: U) {
     const cur = f.testerUserIds ?? [];
     if (f.released && !f.restricted) {
@@ -133,8 +97,30 @@ export function AcessosPage() {
       run(`${f.key}:${u.id}`, () => setAccess(f.key, { released: false, testerUserIds: outros }));
       return;
     }
-    const next = cur.includes(u.id) ? cur.filter((x) => x !== u.id) : [...cur, u.id];
-    run(`${f.key}:${u.id}`, () => setAccess(f.key, { testerUserIds: next }));
+    if (cur.includes(u.id)) {
+      run(`${f.key}:${u.id}`, () => setAccess(f.key, { testerUserIds: cur.filter((x) => x !== u.id) }));
+      return;
+    }
+    const fim = temporario(f, u);
+    if (fim) {
+      if (!window.confirm(`${u.name} tem "${nome(f)}" até ${ate(fim)}. Tirar já?`)) return;
+      run(`${f.key}:${u.id}`, async () => {
+        await api.delete(`/access-requests/acesso/${u.id}/${f.key}`);
+        await pedidos.reload();
+      });
+      return;
+    }
+    setDar({ f, u });
+  }
+
+  function darAcesso(until: string | null) {
+    if (!dar) return;
+    const { f, u } = dar;
+    setDar(null);
+    run(`${f.key}:${u.id}`, async () => {
+      await api.put("/access-requests/acesso", { userId: u.id, key: f.key, until });
+      await Promise.all([pedidos.reload(), refresh()]);
+    });
   }
 
   function toggleTodos(f: FeatureState) {
@@ -142,7 +128,10 @@ export function AcessosPage() {
       ? `Tirar "${nome(f)}" a toda a equipa? Fica só para os administradores, até escolheres pessoa a pessoa.`
       : `Dar "${nome(f)}" a toda a equipa?`;
     if (!window.confirm(msg)) return;
-    run(`${f.key}:todos`, () => setAccess(f.key, f.released ? { released: false, testerUserIds: [] } : { released: true }));
+    run(`${f.key}:todos`, async () => {
+      await setAccess(f.key, f.released ? { released: false, testerUserIds: [] } : { released: true });
+      await pedidos.reload();
+    });
   }
 
   function mudarPerfil(u: U, role: UserRole) {
@@ -161,7 +150,7 @@ export function AcessosPage() {
   function temAcesso(f: FeatureState, u: U) {
     if (u.role === "ADMINISTRADOR") return true;
     if (f.released && !f.restricted) return true;
-    return (f.testerUserIds ?? []).includes(u.id);
+    return (f.testerUserIds ?? []).includes(u.id) || !!temporario(f, u);
   }
 
   const tabela = (grupos: Grupo[], total: boolean) => (
@@ -223,6 +212,7 @@ export function AcessosPage() {
                         const admin = u.role === "ADMINISTRADOR";
                         const porTodos = !admin && f.released && !f.restricted;
                         const tem = temAcesso(f, u);
+                        const fim = temporario(f, u);
                         return (
                           <td key={u.id} className="ac-cell">
                             <button
@@ -248,6 +238,7 @@ export function AcessosPage() {
                                 </svg>
                               )}
                             </button>
+                            {fim && <span className="ac-ate">até {ate(fim)}</span>}
                           </td>
                         );
                       })}
@@ -280,7 +271,7 @@ export function AcessosPage() {
       </div>
       <p className="muted acessos-intro">
         Cada linha é uma parte da Central (página ou separador) e cada coluna uma pessoa. Carrega no quadrado para dar ou tirar o acesso a essa pessoa.
-        Os administradores veem sempre tudo.
+        Os administradores veem sempre tudo. Quem não tem uma parte vê-a com um cadeado e pode pedir-te acesso.
       </p>
 
       <div className="acessos-tools">
@@ -303,6 +294,27 @@ export function AcessosPage() {
       </div>
 
       {error && <p className="error-text">{error}</p>}
+
+      {dar && (
+        <div className="plan-modal-backdrop" onClick={() => setDar(null)}>
+          <div className="plan-modal" role="dialog" aria-modal="true" aria-label="Dar acesso" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>
+              Dar “{nome(dar.f)}” a {dar.u.name}
+            </h3>
+            <DuracaoAcesso onEscolher={darAcesso} />
+            <button type="button" className="btn secondary" style={{ marginTop: 14 }} onClick={() => setDar(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pedidos.pending.length > 0 && (
+        <div className="card">
+          <h4 style={{ marginTop: 0 }}>Pedidos de acesso ({pedidos.pending.length})</h4>
+          <PedidosLista />
+        </div>
+      )}
 
       {tabela(PARTES, true)}
 

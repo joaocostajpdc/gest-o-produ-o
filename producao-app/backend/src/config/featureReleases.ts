@@ -107,6 +107,21 @@ export const FEATURE_PARTS: Partial<Record<FeatureKey, FeatureKey[]>> = {
   clientes: ["clientesListagem", "clientesAnalytics", "clientesOportunidades"],
 };
 
+/**
+ * Partes que se dão pessoa a pessoa. Quem não as tem vê-as na mesma no menu,
+ * com cadeado, e pode pedir acesso (pedido do João de 2026-12-24). As outras
+ * funcionalidades (detalhes) continuam escondidas. Uma parte nova entra aqui
+ * e em frontend/src/accessParts.ts.
+ */
+export const ACCESS_PARTS: ReadonlySet<string> = new Set<FeatureKey>([
+  "ordensServico", "lerCodigo", "planeamento", "materialLacagem", "cutPlans", "listagens",
+  "compras", "materialPedir", "glassOrders", "powderStock",
+  "clientesListagem", "clientesAnalytics", "clientesOportunidades", "prospecao", "orcamentos",
+  "horas", "kmViaturas",
+  "objetivos", "relatorios", "financeiro", "financeiroAgenda", "documentos",
+  "chat",
+]);
+
 // A linha "orcamentos" é do tempo em que era restrito e deixou de contar
 // quando se abriu a todos; usa-se outra para não voltar a valer sem querer.
 const ROW_KEYS: Partial<Record<FeatureKey, string>> = { orcamentos: "orcamentosAcesso" };
@@ -125,13 +140,29 @@ export function featureAccess(key: FeatureKey, rows: AccessRow[]) {
   };
 }
 
+const NO_TEMP: ReadonlyMap<string, Date> = new Map();
+
+/** Acessos temporários em vigor de uma pessoa: chave -> até quando. */
+export async function activeTempAccess(userId: string): Promise<Map<string, Date>> {
+  const rows = await prisma.accessRequest.findMany({
+    where: { userId, status: "ACEITE", expiresAt: { gt: new Date() } },
+    orderBy: { expiresAt: "asc" },
+  });
+  return new Map(rows.map((r) => [r.featureKey, r.expiresAt!]));
+}
+
 /** Regra única de acesso, usada pelas rotas e pelo menu. */
-export function featureAvailable(key: FeatureKey, rows: AccessRow[], user: { id: string; role: string }): boolean {
+export function featureAvailable(
+  key: FeatureKey,
+  rows: AccessRow[],
+  user: { id: string; role: string },
+  temp: ReadonlyMap<string, Date> = NO_TEMP
+): boolean {
   if (user.role === "ADMINISTRADOR") return true;
   const parts = FEATURE_PARTS[key];
-  if (parts) return parts.some((p) => featureAvailable(p, rows, user));
+  if (parts) return parts.some((p) => featureAvailable(p, rows, user, temp));
   const a = featureAccess(key, rows);
-  return a.released || a.testerUserIds.includes(user.id);
+  return a.released || a.testerUserIds.includes(user.id) || temp.has(key);
 }
 
 export function isFeatureKey(value: string): value is FeatureKey {
@@ -149,7 +180,8 @@ export async function canUseFeature(
 ): Promise<boolean> {
   if (!user) return false;
   if (user.role === "ADMINISTRADOR") return true;
-  return featureAvailable(key, await prisma.featureRelease.findMany(), user);
+  const [rows, temp] = await Promise.all([prisma.featureRelease.findMany(), activeTempAccess(user.id)]);
+  return featureAvailable(key, rows, user, temp);
 }
 
 /**
@@ -162,11 +194,58 @@ export function requireFeature(...keys: FeatureKey[]) {
     try {
       const user = req.user;
       if (user?.role === "ADMINISTRADOR") return next();
-      const rows = user ? await prisma.featureRelease.findMany() : [];
-      if (user && keys.some((k) => featureAvailable(k, rows, user))) return next();
+      if (user) {
+        const [rows, temp] = await Promise.all([prisma.featureRelease.findMany(), activeTempAccess(user.id)]);
+        if (keys.some((k) => featureAvailable(k, rows, user, temp))) return next();
+      }
       return res.status(404).json({ error: "Não tens acesso a esta área." });
     } catch (err) {
       next(err);
     }
   };
+}
+
+/**
+ * Muda o acesso permanente de uma funcionalidade. Na primeira alteração parte
+ * do acesso em vigor (herdado ou por omissão), para só mudar o que foi pedido.
+ * Quem perde o acesso perde também o temporário que tivesse.
+ */
+export async function setFeatureAccess(
+  key: FeatureKey,
+  change: { released?: boolean; testerUserIds?: string[] },
+  adminId: string
+) {
+  const atual = featureAccess(key, await prisma.featureRelease.findMany());
+  const testers = change.testerUserIds && [...new Set(change.testerUserIds)];
+  const data = {
+    ...(change.released !== undefined
+      ? { released: change.released, releasedAt: change.released ? new Date() : null, releasedById: change.released ? adminId : null }
+      : {}),
+    ...(testers ? { testerUserIds: testers } : {}),
+  };
+  const rowKey = featureRowKey(key);
+  await prisma.featureRelease.upsert({
+    where: { key: rowKey },
+    create: { key: rowKey, released: atual.released, releasedAt: atual.releasedAt, testerUserIds: atual.testerUserIds, ...data },
+    update: data,
+  });
+  const removed = testers ? atual.testerUserIds.filter((id) => !testers.includes(id)) : [];
+  if (change.released === false) await endTempAccess(key);
+  else if (removed.length) await endTempAccess(key, removed);
+
+  // Pedidos por decidir de quem passou a ter acesso ficam aceites.
+  const depois = featureAccess(key, await prisma.featureRelease.findMany());
+  await prisma.accessRequest.updateMany({
+    where: { featureKey: key, status: "PENDENTE", ...(depois.released ? {} : { userId: { in: depois.testerUserIds } }) },
+    data: { status: "ACEITE", decidedAt: new Date(), decidedById: adminId },
+  });
+}
+
+/** Termina já os acessos temporários a uma parte (de todos ou só destas pessoas). */
+export async function endTempAccess(key: FeatureKey, userIds?: string[]) {
+  const now = new Date();
+  await prisma.accessRequest.updateMany({
+    where: { featureKey: key, status: "ACEITE", expiresAt: { gt: now }, ...(userIds ? { userId: { in: userIds } } : {}) },
+    data: { expiresAt: now },
+  });
 }

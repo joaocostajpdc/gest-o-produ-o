@@ -3,6 +3,7 @@ import { api, downloadBlob } from "../api/client";
 import { Client, ServiceOrderStatus } from "../types";
 import { Link } from "react-router-dom";
 import { PriorityBadge, StatusBadge } from "../components/Badges";
+import { AcessoNegado, IconCadeado } from "../components/AccessRequests";
 import { useFeature } from "../contexts/FeaturesContext";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -67,9 +68,9 @@ export function ClientesPage() {
   const oportunidadesFt = useFeature("clientesOportunidades").available;
   const { user } = useAuth();
 
-  const [escolhida, setView] = useState<View>("lista");
+  const [escolhida, setView] = useState<View | null>(null);
   // Sem Listagem, abre no primeiro separador a que a pessoa tem acesso.
-  const view: View = escolhida !== "lista" || listagem ? escolhida : analyticsFt ? "analytics" : "oportunidades";
+  const view: View = escolhida ?? (listagem ? "lista" : analyticsFt ? "analytics" : oportunidadesFt ? "oportunidades" : "lista");
   const [clients, setClients] = useState<Client[]>([]);
   const [meta, setMeta] = useState<Meta>({ zonas: [], comerciais: [], statuses: [] });
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
@@ -165,13 +166,6 @@ export function ClientesPage() {
   }
 
   if (clientes.loading) return null;
-  if (!clientes.available) {
-    return (
-      <div style={{ padding: 40, textAlign: "center", color: "var(--color-muted)" }}>
-        Acesso à área comercial não disponível.
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -185,11 +179,11 @@ export function ClientesPage() {
       {/* Subpáginas como separadores (2026-12-11), com a ativa marcada. */}
       <div className="page-tabs" role="tablist">
         {([
-          ...(listagem ? [["lista", "Listagem"]] : []),
-          ...(analyticsFt ? [["analytics", "Analytics"]] : []),
-          ...(oportunidadesFt ? [["oportunidades", "Oportunidades"]] : []),
-          ...(user?.role === "ADMINISTRADOR" ? [["atribuicoes", "Atribuições"]] : []),
-        ] as [typeof view, string][]).map(([key, label]) => (
+          ["lista", "Listagem", listagem],
+          ["analytics", "Analytics", analyticsFt],
+          ["oportunidades", "Oportunidades", oportunidadesFt],
+          ...(user?.role === "ADMINISTRADOR" ? [["atribuicoes", "Atribuições", true]] : []),
+        ] as [typeof view, string, boolean][]).map(([key, label, tem]) => (
           <button
             key={key}
             type="button"
@@ -199,11 +193,16 @@ export function ClientesPage() {
             onClick={() => setView(key)}
           >
             {label}
+            {!tem && <IconCadeado />}
           </button>
         ))}
       </div>
 
-      {view === "lista" && (
+      {view === "lista" && !listagem && <AcessoNegado k="clientesListagem" />}
+      {view === "analytics" && !analyticsFt && <AcessoNegado k="clientesAnalytics" />}
+      {view === "oportunidades" && !oportunidadesFt && <AcessoNegado k="clientesOportunidades" />}
+
+      {view === "lista" && listagem && (
         <>
           {/* Filtros */}
           <div className="card filters-card" style={{ marginBottom: 16 }}>
@@ -351,11 +350,11 @@ export function ClientesPage() {
         </>
       )}
 
-      {view === "analytics" && (
+      {view === "analytics" && analyticsFt && (
         <AnalyticsView analytics={analytics} periodo={periodo} onPeriodo={handlePeriodo} />
       )}
 
-      {view === "oportunidades" && <OportunidadesView onOpenClient={listagem ? openClient : undefined} />}
+      {view === "oportunidades" && oportunidadesFt && <OportunidadesView onOpenClient={listagem ? openClient : undefined} />}
 
       {view === "atribuicoes" && user?.role === "ADMINISTRADOR" && <AtribuicoesView />}
     </div>
